@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,34 @@ class BuildingCatalogTest {
         store.put("Zeta", Map.of("configuration", ""));
         store.put("alpha", Map.of("configuration", ""));
         assertEquals(List.of("Zeta", "alpha", "broken", "emptyConfig", "tcfg"), service.buildings());
+    }
+
+    @Test
+    void skipsTheOldAtomicPathCacheAndReloadsGuidanceMetadata() throws Exception {
+        var files = Map.of(
+                "configuration", "building-includes {\n submap Lobby\n}\n",
+                "root", "root Building() {}\n",
+                "Lobby", """
+                        topo-map Lobby() {
+                          let params = {area = 1}
+                          topo-node door
+                          topo-node hall
+                          atomic-path [door <-> hall] {cost = 3}
+                        }
+                        """);
+        store.put("lobby", files);
+        var cache = new CompilationCacheService(cacheDir);
+        // Recorded for these exact sources under discovery-v1, before AtomicPath carried guidance.
+        String oldKey = "2baae2ce55f2eeb9db1097e98dc4184977ca0ac7464f1fed7f0dad74cede30e9";
+        Files.writeString(cacheDir.resolve(oldKey + ".ser"), "incompatible serialized graph");
+        assertNotEquals(oldKey, cache.generateCacheHash("lobby", files));
+        assertTrue(cache.load("lobby", files).isEmpty());
+
+        service().compile("lobby", mapper.createObjectNode());
+        var restored = cache.load("lobby", files).orElseThrow().getResult();
+        var paths = scala.jdk.javaapi.CollectionConverters.asJava(restored.graphs().apply("Lobby").adjacencyList());
+        assertEquals(2, paths.size());
+        assertTrue(paths.stream().allMatch(path -> path.guidance().transparent()));
     }
 
     @Test

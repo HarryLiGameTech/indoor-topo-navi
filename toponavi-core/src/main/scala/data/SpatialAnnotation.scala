@@ -1,16 +1,21 @@
 package data
 
 import enums.TPCCRelationship
+import guidance.LinearPathName
 
 /** A slim, serialisable representation of a `linear-path` declaration,
   * scoped to a single topo-map.
   *
   * @param graphId the name of the topo-map this segment belongs to
-  * @param nodes   ordered list of node identifiers that form the straight corridor
+  * @param nodes ordered local node identifiers along the corridor
+  * @param visionCutoffSeconds optional limit on accumulated traversal cost
+  * @param name optional author-supplied name, independent of corridor identity
   */
 case class LinearSegment(
   graphId: String,
-  nodes: List[String]
+  nodes: List[String],
+  visionCutoffSeconds: Option[Double] = None,
+  name: Option[LinearPathName] = None
 ) extends Serializable {
   /** True if both nodeA and nodeB appear in this segment (in any order). */
   def contains(nodeA: String, nodeB: String): Boolean =
