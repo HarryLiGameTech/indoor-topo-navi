@@ -12,6 +12,9 @@ import java.util.Optional;
 @Service
 public class CompilationCacheService {
 
+    // Change when the serialized CompilationResult or a nested type changes shape.
+    private static final String CACHE_FORMAT = "compilation-v2";
+
     private final Path cacheDir;
 
     public CompilationCacheService() {
@@ -213,8 +216,7 @@ public class CompilationCacheService {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
 
-            // Version the serialized discovery metadata and preserve canonical building identity.
-            hashPart(digest, "discovery-v1");
+            hashPart(digest, CACHE_FORMAT);
             hashPart(digest, buildingName);
 
             java.util.List<String> sortedFilenames = files.keySet().stream()

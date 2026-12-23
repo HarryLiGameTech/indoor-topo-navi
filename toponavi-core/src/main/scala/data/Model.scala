@@ -2,7 +2,7 @@ package data
 
 import enums.*
 import enums.VisitingMode.Normal
-import guidance.{GuidanceStepProjector, GuidanceTextRenderer, NavigationGuidance, NavigationGuidanceBuilder}
+import guidance.{EdgeGuidanceMetadata, GuidanceStepProjector, GuidanceTextRenderer, NavigationGuidance, NavigationGuidanceBuilder}
 
 import scala.collection.mutable
 
@@ -48,7 +48,8 @@ case class AtomicPath(
   attributes: Map[String, AttributeValue],
   costs: Map[VisitingMode, Double],
   pathType: PathType, // TODO: modify to "modifiers"
-  uncertainAccess: Option[UncertainAccess] = None
+  uncertainAccess: Option[UncertainAccess] = None,
+  guidance: EdgeGuidanceMetadata = EdgeGuidanceMetadata()
 ) {
   def hasFailedUncertainAccess: Boolean =
     uncertainAccess.exists(_.constraintFailed)
@@ -101,7 +102,8 @@ case class RouteEdge(
   attributes: Map[String, AttributeValue] = Map.empty,
   uncertainAccess: Option[UncertainAccess] = None,
   transport: Option[TransportTraversal] = None,
-  nodeDwellSeconds: Double = 0.0
+  nodeDwellSeconds: Double = 0.0,
+  guidance: EdgeGuidanceMetadata = EdgeGuidanceMetadata()
 ) {
   def physicalDemandScore: Double = transport match {
     case Some(traversal) => traversal.physicalDemandScore(cost - nodeDwellSeconds) + nodeDwellSeconds
@@ -163,7 +165,8 @@ object RouteEdge {
       category = RouteEdgeCategory.Walking,
       movementDescription = s"Move from ${atomicPath.source.identifier} to ${atomicPath.target.identifier} via ${atomicPath.pathType}",
       attributes = atomicPath.attributes,
-      uncertainAccess = atomicPath.uncertainAccess
+      uncertainAccess = atomicPath.uncertainAccess,
+      guidance = atomicPath.guidance
     )
   }
 }
