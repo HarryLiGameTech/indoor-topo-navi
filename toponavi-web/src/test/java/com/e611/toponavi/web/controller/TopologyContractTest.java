@@ -127,6 +127,50 @@ class TopologyContractTest {
     }
 
     @Test
+    void rendersTextAndStepsForTheRouteSelectedAfterRiskComparison() throws Exception {
+        Files.writeString(root.resolve("fixture/Lower"), """
+                topo-map Lower() {
+                  let params = {permResident = 1}
+                  topo-node entry
+                  topo-node junction
+                  topo-node ahead
+                  topo-node landing
+                  topo-node exit
+                  atomic-path [entry -> exit] {cost = 40}
+                  atomic-path [entry -> junction] {cost = 3}
+                  atomic-path [junction -> landing] {cost = 4, requiredActions = ["tap"]}
+                    subject-to Access because "May require a card"
+                  atomic-path [landing -> exit] {cost = 5}
+                  linear-path [entry, junction, ahead]
+                  linear-path [junction, landing, exit]
+                  directional-arrow [junction -> ahead] landing LEFT
+                }
+                """);
+        publish();
+        var navigation = new NavigationApiService(buildings, mapper);
+        ObjectNode body = request(false).put("startNode", "Lower::entry").put("endNode", "Lower::exit");
+        body.putObject("traversalPreference").put("riskPreference", "permissive");
+        var route = navigation.findRoute("fixture", body);
+        assertEquals("""
+                2-step route · 12s (~0 min)
+
+                Step 1 | Walk (straight) | Lower | 3s
+                  entry → junction
+
+                Step 2 | [Turn LEFT] Walk (straight) | Lower | 9s
+                  junction → landing → exit""", route.path("path").asText());
+        var steps = route.path("steps");
+        assertEquals(2, steps.size());
+        assertEquals(3, steps.get(0).path("costSeconds").asDouble());
+        assertFalse(steps.get(0).has("uncertainAccess"));
+        assertEquals(9, steps.get(1).path("costSeconds").asDouble());
+        assertEquals("LEFT", steps.get(1).path("turnDirection").asText());
+        assertEquals("junction", steps.get(1).path("turnAtNode").asText());
+        assertEquals("tap", steps.get(1).at("/requiredActionEvents/0/action").asText());
+        assertEquals("May require a card", steps.get(1).at("/uncertainAccess/uncertaintyReasons/0/reason").asText());
+    }
+
+    @Test
     void returnsStructuredErrorsForInvalidCustomMapData() throws Exception {
         Path file = root.resolve("fixture/Lower");
         Files.writeString(file, Files.readString(file).replace("effort = 1", "effort = -1"));

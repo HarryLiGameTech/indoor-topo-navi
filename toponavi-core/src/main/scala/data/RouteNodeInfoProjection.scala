@@ -39,15 +39,16 @@ object RouteNodeInfoProjection {
     projected
   }
 
-  def isTrivialNode(node: TopoNode): Boolean = {
-    val id = node.identifier
-    val isGeneratedInternal = id.startsWith("n_") && id.length == 34 &&
+  def isInternalNode(id: String): Boolean =
+    id.startsWith("n_") && id.length == 34 &&
       id.drop(2).forall(c => "0123456789abcdef".contains(c))
+
+  def isTrivialNode(node: TopoNode): Boolean = {
     val hasSemanticRouteInfo = exposedAttributeFields
       .filterNot(_.outputName == "tags")
       .exists(_.valueFrom(node.attributes).nonEmpty)
 
-    isGeneratedInternal || !hasSemanticRouteInfo
+    isInternalNode(node.identifier) || !hasSemanticRouteInfo
   }
 
   private def resolveBoolean(
