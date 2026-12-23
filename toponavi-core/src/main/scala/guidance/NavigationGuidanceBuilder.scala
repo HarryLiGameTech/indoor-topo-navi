@@ -4,6 +4,10 @@ import data.{LinearSegment, RouteEdge, TurnHint}
 import enums.RouteEdgeCategory.Walking
 
 object NavigationGuidanceBuilder {
+  /** Segment a selected route using graph-local map annotations. */
+  def build(routeEdges: Seq[RouteEdge], index: GuidanceIndex): NavigationGuidance =
+    WalkingSegmentation.build(routeEdges, index)
+
   /** Preserve the original first matching corridor and last hint for each anchor/target pair. */
   def build(
     routeEdges: Seq[RouteEdge],

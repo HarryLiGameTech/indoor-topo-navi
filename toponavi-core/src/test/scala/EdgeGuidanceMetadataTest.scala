@@ -3,12 +3,14 @@ import enums.AttributeValue.{DoubleValue, IntValue, ListValue, StringValue}
 import enums.PathType
 import enums.RoutePlanningPreferences.{MinimizeCustomData, MinimizeTime}
 import enums.VisitingMode.Normal
-import guidance.EdgeGuidanceMetadata
+import guidance.{EdgeGuidanceMetadata, GuidanceIndex, GuidanceStepProjector, NavigationGuidanceBuilder}
 import navigation.{CustomRouteCost, CustomRouteObjective, RoutePlanner}
 import org.junit.runner.RunWith
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
 import org.scalatestplus.junit.JUnitRunner
+
+import scala.jdk.CollectionConverters.*
 
 @RunWith(classOf[JUnitRunner])
 class EdgeGuidanceMetadataTest extends AnyFlatSpec with Matchers {
@@ -65,6 +67,37 @@ class EdgeGuidanceMetadataTest extends AnyFlatSpec with Matchers {
         check(westDoor, allow = false)
         check(eastDoor, allow = true)
         check(westDoor, allow = true, avoid = Some("indoor"))
+      }
+    }
+
+    it should s"partition only the winning parallel edges and their disclosures with transportFirst=$transportFirst" in {
+      val first = east.copy(uncertainAccess = access, attributes = east.attributes ++ Map(
+        "tags" -> ListValue(List(StringValue("indoor"))),
+        "requiredActions" -> ListValue(List(StringValue("badge")))
+      ))
+      val second = AtomicPath(door, exit, Map("requiredActions" -> ListValue(List(StringValue("push")))),
+        Map(Normal -> 1.0), PathType.General)
+      val index = GuidanceIndex.build(List(LinearSegment("Floor", List("A", "B", "C"), Some(6))))
+      for (transparent <- List(true, false)) {
+        val selected = first.copy(guidance = EdgeGuidanceMetadata(transparent))
+        val other = first.copy(attributes = first.attributes ++ west.attributes, guidance = EdgeGuidanceMetadata(!transparent))
+        val plan = planner(other, selected, second).navigate("Floor", "Floor", "A", "C", Normal,
+          MinimizeTime, allowUncertainAccess = true).toOption.get
+        val guidance = NavigationGuidanceBuilder.build(plan.routeEdges, index)
+        val steps = GuidanceStepProjector.project(guidance).asScala
+        plan.routeEdges.head.attributes shouldBe selected.attributes
+        guidance.legs.flatMap(_.edges) shouldBe plan.routeEdges
+        plan.totalCost shouldBe 13.0
+        plan.uncertainAccess shouldBe access
+        steps.map(_.get("costSeconds")) shouldBe (if (transparent) List(13.0) else List(12.0, 1.0))
+        steps.filter(_.containsKey("uncertainAccess")) shouldBe List(steps.head)
+        steps.head.get("tags") shouldBe List("indoor").asJava
+        steps.drop(1).foreach(_.get("tags") shouldBe List.empty.asJava)
+        steps.flatMap(_.get("requiredActionEvents").asInstanceOf[java.util.List[?]].asScala) shouldBe List(
+          Map("action" -> "badge", "graph" -> "Floor", "from" -> "A", "to" -> "B").asJava,
+          Map("action" -> "push", "graph" -> "Floor", "from" -> "B", "to" -> "C").asJava)
+        steps.exists(_.containsKey("remarks")) shouldBe false
+        plan.toStructuredSteps.size shouldBe 1
       }
     }
 

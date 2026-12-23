@@ -94,10 +94,12 @@ case class TurnHint(
     val refIsAhead =
       if (traversingForward) refIdx > anchorIdx
       else                   refIdx < anchorIdx
-    // Invert iff facing declaration and actual traversal direction disagree
-    val shouldInvert = invertFacing == refIsAhead
-    if (shouldInvert) TurnHint.invertDirection(direction) else direction
+    resolvedDirection(refIsAhead)
   }
+
+  /** Use the reference's side at the actual incoming occurrence, including repeated nodes. */
+  def resolvedDirection(refIsAhead: Boolean): TPCCRelationship =
+    if (invertFacing == refIsAhead) TurnHint.invertDirection(direction) else direction
 }
 
 object TurnHint {
