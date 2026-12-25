@@ -18,17 +18,23 @@ object GuidanceStepProjector {
         val nodes = walk.waypoints.map(_.localNode)
         val first = walk.edges.head.source.localNode
         val last = walk.edges.last.target.localNode
-        result.put("type", if (walk.segment.isDefined) "WalkStraight" else "Walk")
+        result.put("type", if (walk.followsCorridor) "WalkStraight" else "Walk")
         result.put("graph", walk.graphId)
-        result.put("from", label(nodes.headOption.getOrElse(first).identifier, first))
-        // The legacy display field takes its description from the final edge's source.
-        result.put("to", label(nodes.lastOption.getOrElse(last).identifier, walk.edges.last.source.localNode))
+        if (walk.legacyLabels) {
+          result.put("from", label(nodes.headOption.getOrElse(first).identifier, first))
+          // The legacy display field takes its description from the final edge's source.
+          result.put("to", label(nodes.lastOption.getOrElse(last).identifier, walk.edges.last.source.localNode))
+        } else {
+          result.put("from", if (walk.hiddenStart) "Current position" else label(first.identifier, first))
+          result.put("to", if (walk.hiddenEnd) WalkLabels.continuation(walk) else label(last.identifier, last))
+        }
         result.put("namedWaypoints", nodes.map(node => label(node.identifier, node)).asJava)
-        result.put("waypoints", projectWaypoints(walk.waypoints))
+        result.put("waypoints", projectWaypoints(walk.waypoints, walk.hiddenStart, walk.hiddenEnd))
         walk.turnAtStart.foreach { turn =>
           result.put("turnDirection", turn.direction.toString)
           result.put("turnAtNode", turn.atNode)
         }
+        if (walk.remarks.nonEmpty) result.put("remarks", walk.remarks.map(projectRemark).asJava)
       case NonWalkingLeg(edge) =>
         result.put("type", edge.category.toString)
         result.put("description", edge.movementDescription)
@@ -45,11 +51,25 @@ object GuidanceStepProjector {
   private def label(id: String, node: TopoNode): String =
     s"$id (${node.attributes.getOrElse("description", "{NO-DESCRIPTION-FOUND}")})"
 
-  private def projectWaypoints(nodes: Vector[GlobalNode]): JList[JMap[String, Object]] =
+  private def projectRemark(remark: GuidanceRemark): JMap[String, Object] = {
+    val result = new LinkedHashMap[String, Object]()
+    remark match {
+      case GuidanceRemark.AmbiguousTurn => result.put("code", "AMBIGUOUS_TURN")
+      case GuidanceRemark.AtomicPathExceedsVisionCutoff(cost, limit) =>
+        result.put("code", "ATOMIC_PATH_EXCEEDS_VISION_CUTOFF")
+        result.put("atomicCostSeconds", Double.box(cost))
+        result.put("limitSeconds", Double.box(limit))
+    }
+    result
+  }
+
+  private def projectWaypoints(
+    nodes: Vector[GlobalNode], hiddenStart: Boolean = false, hiddenEnd: Boolean = false
+  ): JList[JMap[String, Object]] =
     nodes.zipWithIndex.map { case (node, index) =>
       RouteNodeInfoProjection.project(
         node,
-        isIntermediate = index > 0 && index < nodes.size - 1,
+        isIntermediate = (hiddenStart || index > 0) && (hiddenEnd || index < nodes.size - 1),
         isTrivialFallback = RouteNodeInfoProjection.isTrivialNode(node.localNode)
       )
     }.asJava
