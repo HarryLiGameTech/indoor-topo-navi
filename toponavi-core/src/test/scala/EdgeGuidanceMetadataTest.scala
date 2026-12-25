@@ -97,7 +97,7 @@ class EdgeGuidanceMetadataTest extends AnyFlatSpec with Matchers {
           Map("action" -> "badge", "graph" -> "Floor", "from" -> "A", "to" -> "B").asJava,
           Map("action" -> "push", "graph" -> "Floor", "from" -> "B", "to" -> "C").asJava)
         steps.exists(_.containsKey("remarks")) shouldBe false
-        plan.toStructuredSteps.size shouldBe 1
+        plan.toStructuredSteps.size shouldBe steps.size
       }
     }
 
@@ -123,8 +123,7 @@ class EdgeGuidanceMetadataTest extends AnyFlatSpec with Matchers {
       objective.cost.total(route) shouldBe 0.8
       route.uncertainAccess shouldBe access
       route.routeEdges.head.traversalMetadata shouldBe RouteTraversalMetadata(Set("indoor"), List("tap"))
-      // Phase 1 segmentation is not enabled by the data model alone.
-      route.toStructuredSteps.size shouldBe 1
+      route.toStructuredSteps.size shouldBe 2
     }
   }
 }

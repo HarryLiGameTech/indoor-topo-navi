@@ -179,9 +179,10 @@ case class SubTopoMapExpr(
     TopoMapValue(
       name = name,
       nodes = elaboratedNodes.toSet,
-      paths = paths.flatMap(_.elaborate(using envWithNodes)).toSet,
+      // Keep source order for otherwise tied parallel traversals, independent of their guidance data.
+      paths = paths.flatMap(_.elaborate(using envWithNodes)),
       arrows = arrows.map(_.elaborate(using envWithNodes)).toSet,
-      lines = linearPaths.map(_.elaborate(using envWithNodes)).toSet,
+      lines = linearPaths.map(_.elaborate(using envWithNodes)),
       context = newEnvValues,
       managementDomainOverride = managementDomainOverride
     )
@@ -389,13 +390,28 @@ case class DirectionalArrowExpr(
 }
 
 case class LinearPathExpr(
-  nodeNames: List[String]  // resolved to TopoNode later during elaboration
+  nodeNames: List[String],
+  data: Data = Expr.Record(Map.empty)
 ) extends SurfaceSyntax with Elaborateable[LinearPathValue] {
   override def elaborate(using topoEnv: TopoEnvironment): LinearPathValue = {
     val nodes = nodeNames.map { name =>
       topoEnv.nodes.getOrElse(name, throw RuntimeException(s"No such node in topoEnv: $name"))
     }
-    LinearPathValue(nodes = nodes, context = topoEnv.env)
+    val fields = Interpreter.eval(data.toTerm(topoEnv.env))(using topoEnv.env) match {
+      case Value.RecordVal(values) => values
+      case _ => throw new RuntimeException("linear-path attributes must be a record")
+    }
+    val cutoff = fields.get("vision_cutoff").map { field =>
+      val seconds = field match {
+        case Value.IntVal(value) => value.toDouble
+        case Value.FloatVal(value) => value
+        case _ => throw new RuntimeException("linear-path vision_cutoff must be an Int or Float")
+      }
+      if (!seconds.isFinite || seconds <= 0)
+        throw new RuntimeException("linear-path vision_cutoff must be finite and positive")
+      seconds
+    }
+    LinearPathValue(nodes, topoEnv.env, cutoff)
   }
 }
 

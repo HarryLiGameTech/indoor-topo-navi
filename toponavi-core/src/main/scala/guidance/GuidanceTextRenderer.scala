@@ -29,14 +29,9 @@ object GuidanceTextRenderer {
         if (walk.hiddenEnd) {
           val via = if (walk.hiddenStart) names else names.drop(1)
           WalkLabels.continuation(walk) + (if (via.isEmpty) "" else s" via ${abbreviate(via)}")
-        } else if (names.isEmpty)
-          s"${walk.edges.head.source.localNode.identifier} → ${walk.edges.last.target.localNode.identifier}"
-        else abbreviate(names)
+        } else abbreviate(names)
       val turn = walk.turnAtStart.map(h => s"[Turn ${h.direction}] ").getOrElse("")
-      val movement =
-        if (walk.matchingCorridors.nonEmpty) "Follow the corridor"
-        else if (walk.segment.isDefined) "Walk (straight)"
-        else "Walk"
+      val movement = if (walk.followsCorridor) "Follow the corridor" else "Walk"
       s"Step $step | $turn$movement | ${walk.graphId} | ${walk.costSeconds.toInt}s\n  $description"
     case NonWalkingLeg(edge) =>
       s"Step $step | ${edge.movementDescription} | ${edge.cost.toInt}s"

@@ -109,7 +109,7 @@ private[guidance] object WalkingSegmentation {
       if (first.oversized) remarks += AtomicPathExceedsVisionCutoff(first.seconds.toDouble, first.cutoff)
       WalkLeg(edges.result(), turnAtStart = turn,
         matchingCorridors = candidates.iterator.map(p => index.corridor(p.id).ref).toSet,
-        remarks = remarks.result(), legacyLabels = false)
+        remarks = remarks.result())
     }
   }
 }

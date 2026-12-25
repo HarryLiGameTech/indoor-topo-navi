@@ -95,10 +95,16 @@ subject-to InGoodWeather because "The terrace may close in severe weather."</cod
       </section>
 
       <section id="linear-paths">
-        <h2>Straight-Line Hints</h2>
-        <p>A <code>linear-path</code> lists at least three local nodes in their physical order along one straight corridor or other straight walking line:</p>
+        <h2>Continuous Corridors and Visibility</h2>
+        <p>List at least three local nodes in walking order along a corridor that a pedestrian can follow without another directional decision. A gradual bend is fine. Declare atomic paths separately to establish connectivity and permitted travel directions.</p>
         <pre><code>linear-path [west_lift_lobby, atrium_junction, east_lift_lobby]</code></pre>
-        <p>This declaration does not create connectivity. The required atomic paths must still be declared separately. The hint allows route output to group matching walking edges into straight-line legs.</p>
+        <p>Only consecutive pairs match, in either direction. The entire step must follow one continuous occurrence of a declaration. In <code>[A, B, C]</code>, a direct A → C shortcut gets ordinary walking guidance unless another declaration covers it. List every intermediate node along the corridor.</p>
+        <pre><code>linear-path [A, B, C, D] {vision_cutoff = 20}
+linear-path [X, B, C, Y] {vision_cutoff = 10}</code></pre>
+        <p>The optional <code>vision_cutoff</code> expression must evaluate to a finite, positive <code>Int</code> or <code>Float</code> in seconds. Omitting it leaves this corridor unlimited. Accumulate atomic walking costs, excluding node dwell. Equality fits. Every corridor covering an edge can lower the limit for the whole step. A shared junction alone has no effect.</p>
+        <p>With five seconds per traversal, A → B → C → D splits at C. The shared B → C limits the first step to ten seconds. The next step starts with a fresh budget.</p>
+        <pre><code>atomic-path [lobby &lt;-&gt; vestibule] {cost = 4, transparent = false}</code></pre>
+        <p>Use <code>transparent = false</code> for a visibility barrier. The traversal stands alone in either permitted direction. Omission or <code>true</code> permits grouping. Boolean visibility leaves routing, access and custom costs unchanged. Other value types remain ordinary custom attributes and have no visibility effect.</p>
       </section>
 
       <section id="directional-arrows">
@@ -120,7 +126,8 @@ subject-to InGoodWeather because "The terrace may close in severe weather."</cod
         <p>With <code>-></code>, a traveler at the anchor faces toward the reference node. With <code>&lt;-</code>, the traveler at the anchor faces away from the reference node:</p>
         <pre><code>directional-arrow [atrium_junction &lt;- west_lift_lobby] east_exit FRONT_RIGHT</code></pre>
         <p>The supported relative directions are <code>FRONT</code>, <code>FRONT_RIGHT</code>, <code>RIGHT</code>, <code>REAR_RIGHT</code>, <code>REAR</code>, <code>REAR_LEFT</code>, <code>LEFT</code>, and <code>FRONT_LEFT</code>.</p>
-        <p>A directional arrow neither creates a path nor changes route cost. When it matches a boundary between straight-line legs, structured route output may expose the resolved turn direction and the node at which the turn occurs.</p>
+        <p>A matching arrow starts a new step at the anchor, including <code>FRONT</code>, even within one corridor or without a corridor. The target must be the next walking node. The preceding node establishes the traveler's approach. Another reference can establish facing if its position along the incoming corridor is known. A route starting at the anchor has no incoming direction.</p>
+        <p>If matching directions disagree after accounting for the approach, the step still starts at the anchor and carries an <a href="../routing/route-results.html#spatial-and-turn-hints"><code>AMBIGUOUS_TURN</code> remark</a>. An arrow leaves connectivity and cost unchanged.</p>
       </section>
 
       <section id="path-validation">
@@ -129,6 +136,8 @@ subject-to InGoodWeather because "The terrace may close in severe weather."</cod
           <li>Both endpoints must resolve to nodes in the containing topo map.</li>
           <li><code>cost</code> must be an <code>Int</code> or <code>Float</code> and must not be negative.</li>
           <li>A <code>linear-path</code> must contain at least three declared nodes.</li>
+          <li>Adjacent duplicate IDs are ignored for guidance and produce a warning. Later visits to the same node keep their positions.</li>
+          <li>A path longer than its visibility limit stays intact and triggers a <a href="../validation/validation-and-error-reporting.html#guidance-warnings">compilation warning</a>. Add an intermediate node, split the atomic path and include the new node in the corridor.</li>
           <li>Every node named by a directional arrow must exist in the containing topo map.</li>
           <li>A direction name in a directional arrow must be one of the eight supported values.</li>
         </ul>

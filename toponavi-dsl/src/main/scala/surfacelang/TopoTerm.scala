@@ -50,8 +50,8 @@ case class RidePolicyValue(
 case class TopoMapValue(
   name: String,
   nodes: Set[TopoNodeValue],
-  paths: Set[AtomicPathValue],
-  lines: Set[LinearPathValue],
+  paths: List[AtomicPathValue],
+  lines: List[LinearPathValue],
   arrows: Set[DirectionalArrowValue],
   context: Context,
   managementDomainOverride: Option[String] = None
@@ -73,12 +73,17 @@ case class AtomicPathValue(
   context: Context,
   uncertainAccess: Option[UncertainAccessValue] = None
 ) {
-  
+  lazy val normalCost: Double = data.fields.get("cost") match {
+    case Some(Value.FloatVal(value)) => value
+    case Some(Value.IntVal(value)) => value.toDouble
+    case _ => throw new RuntimeException("Must contain a 'cost' field of type int or float in path data")
+  }
 }
 
 case class LinearPathValue(
   nodes: List[TopoNodeValue],
-  context: Context
+  context: Context,
+  visionCutoffSeconds: Option[Double] = None
 )
 
 case class DirectionalArrowValue(

@@ -109,7 +109,7 @@
             </tr>
             <tr>
               <td><code>WalkStraight</code></td>
-              <td>A walking group recognized as part of one declared straight line.</td>
+              <td>A step following consecutive positions along a declared corridor, including a gradual bend.</td>
               <td>Generated when traversed atomic paths match a <a href="../topology/paths.html#linear-paths"><code>linear-path</code></a>.</td>
             </tr>
             <tr>
@@ -124,7 +124,7 @@
             </tr>
           </tbody>
         </table>
-        <p>Consecutive walking edges on the same map are grouped into one <code>Walk</code> step unless spatial hints split them into <code>WalkStraight</code> steps. Every non-walking route edge becomes its own transport or climbing step.</p>
+        <p>Guidance groups the longest continuous walk allowed by the map at each step. Entering or leaving a corridor, a matching turn or a visibility limit can start a new step. Each opaque walking edge and each non-walking traversal occupies one step. All steps preserve the order and cost of the selected route.</p>
       </section>
 
       <section id="walking-step-fields">
@@ -151,7 +151,7 @@
             <tr>
               <td><code>from</code>, <code>to</code></td>
               <td>Always</td>
-              <td>Human-readable endpoint strings assembled from node identifiers and descriptions. Prefer <code>waypoints</code> for machine use.</td>
+              <td>Human-readable endpoints. At a generated internal node the display uses a neutral continuation or current position. Prefer <code>waypoints</code> for machine use.</td>
             </tr>
             <tr>
               <td><code>waypoints</code></td>
@@ -166,7 +166,7 @@
             <tr>
               <td><code>costSeconds</code></td>
               <td>Always</td>
-              <td>The sum of the traversed <a href="../topology/paths.html#cost">atomic-path costs</a>, in seconds.</td>
+              <td>The sum of the traversed <a href="../topology/paths.html#cost">atomic-path costs</a> plus any intermediate node dwell, in seconds.</td>
             </tr>
             <tr>
               <td><code>tags</code></td>
@@ -185,8 +185,13 @@
             </tr>
             <tr>
               <td><code>turnDirection</code>, <code>turnAtNode</code></td>
-              <td>Conditional on <code>WalkStraight</code></td>
-              <td>A resolved turn hint for entering this straight segment.</td>
+              <td>Conditional on either walking type</td>
+              <td>A resolved direction and the anchor where this step begins.</td>
+            </tr>
+            <tr>
+              <td><code>remarks</code></td>
+              <td>Only when present</td>
+              <td>An array of guidance exceptions. A step may have more than one.</td>
             </tr>
           </tbody>
         </table>
@@ -239,7 +244,7 @@
         <h2>Waypoints, Identifiers, and Descriptions</h2>
         <p>Each waypoint contains <code>nodeId</code> and <code>graph</code>. Together they identify the source node as <code>graph::nodeId</code>, matching the qualified-name form used by route requests and <a href="../transport/transport.html#stations">transport stations</a>.</p>
         <p>The structured waypoint projection also includes the recognized <a href="../topology/nodes.html#properties">node properties</a>: <code>description</code>, shop and facility names and categories, positions and throughput data, <code>tags</code>, <code>narration</code>, <code>refVisualUrl</code>, and <code>beaconId</code>. Missing optional values are serialized as <code>null</code>; missing node tags are serialized as an empty array.</p>
-        <p><code>isIntermediate</code> states whether a waypoint lies between the first and last waypoint of that step. <code>isTrivial</code> identifies a node that normally needs no standalone presentation; an explicit <code>isTrivial</code> node property overrides the default classification.</p>
+        <p><code>isIntermediate</code> states whether a waypoint lies between the actual endpoints of the step, even if an endpoint is hidden. <code>isTrivial</code> identifies a node that normally needs no standalone presentation. An explicit <code>isTrivial</code> node property overrides the default classification.</p>
         <p>Generated internal routing nodes are omitted from the waypoint projection. Consumers should use structured waypoint fields for labels and localized narration rather than parsing <code>from</code>, <code>to</code>, <code>path</code>, or a transport step's <code>description</code>.</p>
       </section>
 
@@ -284,13 +289,25 @@
           <figcaption>Placeholder: how source-level spatial hints shape structured walking steps.</figcaption>
         </figure>
         <p>A <a href="../topology/paths.html#linear-paths"><code>linear-path</code></a> can divide a walking route into <code>WalkStraight</code> steps. It does not create connectivity or add cost.</p>
-        <p>When a matching <a href="../topology/paths.html#directional-arrows"><code>directional-arrow</code></a> exists at the boundary between straight segments, the later segment may contain:</p>
+        <p>A matching <a href="../topology/paths.html#directional-arrows"><code>directional-arrow</code></a> starts a new <code>Walk</code> or <code>WalkStraight</code> step. The following fragment shows a resolved turn on the outgoing step.</p>
         <pre><code>{
   "type": "WalkStraight",
   "turnDirection": "LEFT",
   "turnAtNode": "atrium_junction"
 }</code></pre>
         <p><code>turnDirection</code> is resolved for the route's actual direction of travel. <code>turnAtNode</code> is the arrow's anchor node, where the turn applies. When no matching hint exists, both fields are absent.</p>
+        <p>If multiple directions remain after resolving the approach, the step keeps its boundary, omits both turn fields and includes <code>AMBIGUOUS_TURN</code>. A single traversal exceeding its corridor limit stays whole and includes <code>ATOMIC_PATH_EXCEEDS_VISION_CUTOFF</code>. Both can occur on the same step.</p>
+        <pre><code>{
+  "remarks": [
+    {"code": "AMBIGUOUS_TURN"},
+    {
+      "code": "ATOMIC_PATH_EXCEEDS_VISION_CUTOFF",
+      "atomicCostSeconds": 6,
+      "limitSeconds": 5
+    }
+  ]
+}</code></pre>
+        <p>The visibility budget counts walking cost before display rounding. Node dwell contributes to step and route totals only. Ordinary steps omit <code>remarks</code>.</p>
       </section>
 
       <section id="empty-and-failed-results">

@@ -9,7 +9,6 @@ import corelang.{Environment, Identifier, Value}
 import enums.AttributeValue
 import enums.ElevatorStationCategory.{Entrance, Occupant}
 import surfacelang.{TopoMapValue, TopoNodeRefValue, TransportValue}
-import pprint.pprintln
 import reasoner.CoordEstimator
 import topomap.grammar.{MapFileLexer, MapFileParser}
 
@@ -120,92 +119,8 @@ class TopoScriptCompiler() {
         elaboratedTransports += elaboratedTransport
       }
     }
-    pprintln(elaboratedTransports)
-
-    // 4. Convert to toponavi-core Data Structures
-    val baseNavigationGraphs = elaboratedMaps.map { case (name, mapVal) =>
-      name -> buildNavigationGraph(mapVal)
-    }.toMap
-
-    val navigationGraphs = baseNavigationGraphs ++ metadata.submapRefRegistry.submapUsages.flatMap {
-      case (baseRef, userNames) =>
-        baseNavigationGraphs.get(baseRef.name) match {
-          case Some(baseGraph) =>
-            userNames.map { userName =>
-              val derivedGraph = NavigationGraph(
-                identifier    = userName,
-                nodes         = baseGraph.nodes,
-                adjacencyList = baseGraph.adjacencyList,
-                reverseAdjacency = baseGraph.reverseAdjacency
-              )
-              metadata.floorPopulation.get(baseGraph).foreach { pop =>
-                metadata.floorPopulation.put(derivedGraph, pop)
-              }
-              userName -> derivedGraph
-            }
-          case None =>
-            println(s"${Console.YELLOW}Warning: Base map '${baseRef.name}' referenced in 'using' clause not found${Console.RESET}")
-            List.empty
-        }
-    }
-
-    val linearTransports = elaboratedTransports.map { transVal =>
-      buildLinearTransport(transVal, navigationGraphs, effectiveManagementDomains)
-    }.toList
-
-    // TODO: TransportGraph is built here from the original navigationGraphs, BEFORE CoordEstimator
-    //   enriches them with estimated coords. This causes a stale-reference problem: StationNode.ownerGraph
-    //   and StationNode.localNode inside TransportGraph point to the old graph/node objects, while
-    //   RoutePlanner works with the enriched copies — breaking reference equality checks.
-    //   Fix: move TransportGraph construction to AFTER CoordEstimator.estimate() completes, so all
-    //   references are consistently to the enriched graphs. See RoutePlanner inter-graph edge expansion
-    //   for the current identifier-based workaround.
-    val transportGraph = TransportGraph(linearTransports)
-
-    println("=== navigationGraphs ===")
-    pprintln(navigationGraphs)
-    println("=== linearTransports ===")
-    pprintln(linearTransports)
-    println("=== transportGraph ===")
-    pprintln(transportGraph)
-
-    val compilationResultMetadata = mutable.Map[String, AttributeValue]()
-    effectiveManagementDomains.foreach { case (submapName, domain) =>
-      compilationResultMetadata.put(s"managementDomain.$submapName", AttributeValue.StringValue(domain))
-    }
-
-    val (finalGraphs, finalLinearPaths, finalArrows) =
-      SpatialMetadataExtractor.extract(
-        rootEnv              = rootEnv,
-        graphs               = navigationGraphs,
-        elaboratedMaps       = elaboratedMaps.toMap,
-        elaboratedTransports = elaboratedTransports.toList,
-        linearTransports     = linearTransports
-      ) match {
-        case ExtractionResult(linearPaths, directionalArrows, Some(metadataMap), Some(startGraph), Some(startNode)) =>
-          val enriched = CoordEstimator.estimate(
-            graphs           = navigationGraphs,
-            metadata         = metadataMap,
-            startGraph       = startGraph,
-            startNode        = startNode,
-            linearTransports = linearTransports
-          )
-          compilationResultMetadata.put("coordEstimated", AttributeValue.BoolValue(true))
-          (enriched, linearPaths, directionalArrows)
-        case ExtractionResult(linearPaths, directionalArrows, None, _, _) =>
-          (navigationGraphs, linearPaths, directionalArrows)
-      }
-
-    CompilationResult(
-      graphs            = finalGraphs,
-      transportGraph    = transportGraph,
-      graphSequence     = globalConfig.orderedSubmapNames,
-      linearPaths       = finalLinearPaths,
-      directionalArrows = finalArrows,
-      metadata          = compilationResultMetadata.toMap,
-      mapAttributes     = allElaboratedMaps.view.mapValues(DiscoveryMetadata.mapAttributes).toMap,
-      transportDeclarations = elaboratedTransports.toList.map(DiscoveryMetadata.transport)
-    )
+    finishCompilation(globalConfig, rootEnv, elaboratedMaps.toMap, allElaboratedMaps,
+      elaboratedTransports.toList, effectiveManagementDomains)
   }
 
   // Java-friendly overload
@@ -308,10 +223,20 @@ class TopoScriptCompiler() {
       }
     }
 
-    // 4. Convert to toponavi-core Data Structures
-    val baseNavigationGraphs = elaboratedMaps.map { case (name, mapVal) =>
-      name -> buildNavigationGraph(mapVal)
-    }.toMap
+    finishCompilation(globalConfig, rootEnv, elaboratedMaps.toMap, allElaboratedMaps,
+      elaboratedTransports.toList, effectiveManagementDomains)
+  }
+
+  /** Both compiler entry points use the same runtime map IDs for spatial annotations. */
+  private def finishCompilation(
+    globalConfig: GlobalConfigExpr,
+    rootEnv: corelang.Env,
+    baseMaps: Map[String, TopoMapValue],
+    allElaboratedMaps: Map[String, TopoMapValue],
+    elaboratedTransports: List[TransportValue],
+    effectiveManagementDomains: Map[String, String]
+  ): CompilationResult = {
+    val baseNavigationGraphs = baseMaps.view.mapValues(buildNavigationGraph).toMap
 
     val navigationGraphs = baseNavigationGraphs ++ metadata.submapRefRegistry.submapUsages.flatMap {
       case (baseRef, userNames) =>
@@ -337,52 +262,34 @@ class TopoScriptCompiler() {
 
     val linearTransports = elaboratedTransports.map { transVal =>
       buildLinearTransport(transVal, navigationGraphs, effectiveManagementDomains)
-    }.toList
-
-    // TODO: Same stale-reference issue as above — TransportGraph must be built after CoordEstimator.
-    val transportGraph = TransportGraph(linearTransports)
-
-    println("=== navigationGraphs ===")
-    println("=== linearTransports ===")
-    println("=== transportGraph ===")
-
-
-    val compilationResultMetadata = mutable.Map[String, AttributeValue]()
-    effectiveManagementDomains.foreach { case (submapName, domain) =>
-      compilationResultMetadata.put(s"managementDomain.$submapName", AttributeValue.StringValue(domain))
     }
 
-    val (finalGraphs, finalLinearPaths, finalArrows) =
-      compiler.SpatialMetadataExtractor.extract(
-        rootEnv              = rootEnv,
-        graphs               = navigationGraphs,
-        elaboratedMaps       = elaboratedMaps.toMap,
-        elaboratedTransports = elaboratedTransports.toList,
-        linearTransports     = linearTransports
-      ) match {
-        case ExtractionResult(lp, da, Some(metadataMap), Some(startGraph), Some(startNode)) =>
-          val enriched = CoordEstimator.estimate(
-            graphs           = navigationGraphs,
-            metadata         = metadataMap,
-            startGraph       = startGraph,
-            startNode        = startNode,
-            linearTransports = linearTransports
-          )
-          compilationResultMetadata.put("coordEstimated", AttributeValue.BoolValue(true))
-          (enriched, lp, da)
-        case ExtractionResult(lp, da, None, _, _) =>
-          (navigationGraphs, lp, da)
-      }
+    // TODO: Stations still hold pre-estimation graph references. The planner resolves them by ID.
+    val transportGraph = TransportGraph(linearTransports)
 
+    val spatial = SpatialMetadataExtractor.extract(
+      rootEnv, navigationGraphs, allElaboratedMaps, elaboratedTransports, linearTransports)
+    val finalGraphs = spatial match {
+      case ExtractionResult(_, _, Some(coordinates), Some(graph), Some(node)) =>
+        CoordEstimator.estimate(navigationGraphs, coordinates, graph, node, linearTransports)
+      case ExtractionResult(_, _, None, _, _) => navigationGraphs
+      case _ => throw new IllegalStateException("Coordinate estimation requires a start map and node")
+    }
+    val domains = effectiveManagementDomains.map { case (name, domain) =>
+      s"managementDomain.$name" -> AttributeValue.StringValue(domain)
+    }
+    val index = GuidanceCompiler.index(allElaboratedMaps)
     CompilationResult(
-      graphs            = finalGraphs,
-      transportGraph    = transportGraph,
-      graphSequence     = globalConfig.orderedSubmapNames,
-      linearPaths       = finalLinearPaths,
-      directionalArrows = finalArrows,
-      metadata          = compilationResultMetadata.toMap,
-      mapAttributes     = allElaboratedMaps.view.mapValues(DiscoveryMetadata.mapAttributes).toMap,
-      transportDeclarations = elaboratedTransports.toList.map(DiscoveryMetadata.transport)
+      graphs = finalGraphs,
+      transportGraph = transportGraph,
+      graphSequence = globalConfig.orderedSubmapNames,
+      linearPaths = spatial.linearPaths,
+      directionalArrows = spatial.directionalArrows,
+      metadata = domains ++ spatial.coordMetadata.map(_ => "coordEstimated" -> AttributeValue.BoolValue(true)),
+      mapAttributes = allElaboratedMaps.view.mapValues(DiscoveryMetadata.mapAttributes).toMap,
+      transportDeclarations = elaboratedTransports.map(DiscoveryMetadata.transport),
+      guidanceIndex = index,
+      warnings = GuidanceCompiler.warnings(globalConfig.orderedSubmapNames, allElaboratedMaps, index)
     )
   }
 
@@ -496,15 +403,9 @@ class TopoScriptCompiler() {
     val corePaths = mapVal.paths.flatMap { pathVal =>
        val source = coreNodes(pathVal.from)
        val target = coreNodes(pathVal.to)
-       val attrs = convertAttributes(pathVal.data)
-       // Extract costs if available in attributes? 
-       // Currently AtomicPath takes Map[VisitingMode, Double] for costs.
-       // Assuming 'cost' field in DSL data maps to cost.
-       val cost = pathVal.data.fields.get("cost") match {
-         case Some(Value.FloatVal(v)) => v
-         case Some(Value.IntVal(v)) => v.toDouble
-         case _ => throw RuntimeException("Must contain a 'cost' field of type int or float in path data")
-       }
+       val (routingData, guidance) = GuidanceCompiler.splitVisibility(pathVal.data)
+       val attrs = convertAttributes(routingData)
+       val cost = pathVal.normalCost
        if (cost < 0) {
          throw new RuntimeException(
            s"atomic-path [${mapVal.name}::${pathVal.from.name} -> ${mapVal.name}::${pathVal.to.name}] cost must be non-negative, got: $cost"
@@ -524,17 +425,11 @@ class TopoScriptCompiler() {
          })
        }
        val forward = data.AtomicPath(
-         source, target, attrs, costs, enums.PathType.General, uncertainAccess)
-       
-       if (pathVal.bidirectional) {
-          val backward = data.AtomicPath(
-            target, source, attrs, costs, enums.PathType.General, uncertainAccess)
-          List(forward, backward)
-       } else {
-          List(forward)
-       }
-    }.toList
-    
+         source, target, attrs, costs, enums.PathType.General, uncertainAccess, guidance)
+       if (pathVal.bidirectional) List(forward, forward.copy(source = target, target = source))
+       else List(forward)
+    }.distinct
+
     // 3. Build Reverse Adjacency
     val reverseAdj = corePaths.groupBy(_.target)
 

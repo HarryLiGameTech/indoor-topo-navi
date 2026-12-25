@@ -4,6 +4,10 @@ import data.{LinearSegment, TurnHint}
 
 /** Read-only spatial annotations. A reverse match never grants permission to traverse an edge. */
 trait GuidanceIndex extends Serializable {
+  /** Reuse the original immutable annotations when attaching this index to a route. */
+  def linearSegments: List[LinearSegment]
+  def turnHints: List[TurnHint]
+
   def corridor(id: CorridorId): Corridor
   def occurrences(graph: String, from: String, to: String): Vector[Occurrence]
   def turns(graph: String, anchor: String, target: String): Vector[TurnHint]
@@ -16,12 +20,14 @@ trait GuidanceIndex extends Serializable {
 
 object GuidanceIndex {
   def build(segments: Seq[LinearSegment], turnHints: Seq[TurnHint] = Nil): GuidanceIndex =
-    new IndexedGuidance(segments, turnHints)
+    new IndexedGuidance(segments.toList, turnHints.toList)
 
   private final case class Passage(occurrences: Vector[Occurrence], cutoff: Option[Double])
 
-  private final class IndexedGuidance(segments: Seq[LinearSegment], turnHints: Seq[TurnHint]) extends GuidanceIndex {
-    private val corridors = segments.toVector.groupBy(_.graphId).map { case (graph, local) =>
+  private final class IndexedGuidance(
+    val linearSegments: List[LinearSegment], val turnHints: List[TurnHint]
+  ) extends GuidanceIndex {
+    private val corridors = linearSegments.toVector.groupBy(_.graphId).map { case (graph, local) =>
       graph -> local.zipWithIndex.map { case (line, i) =>
         val ref = CorridorRef(CorridorId(graph, i), line.name)
         // Adjacent duplicates add no traversal. Keep later visits to the same node distinct.

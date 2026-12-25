@@ -1,5 +1,6 @@
 package api
 
+import compiler.{CompilationResult, CompilationWarning}
 import org.antlr.v4.runtime.*
 import topomap.grammar.{MapFileLexer, MapFileParser}
 
@@ -10,6 +11,18 @@ import scala.jdk.CollectionConverters.*
 // Declaration discovery does not evaluate constraints or require invocation parameters.
 object AuthoringService {
   private def record(fields: (String, AnyRef)*): JMap[String, AnyRef] = fields.toMap.asJava
+
+  def warnings(result: CompilationResult): java.util.List[JMap[String, AnyRef]] =
+    result.warnings.map { warning =>
+      val fields: Map[String, AnyRef] = Map("code" -> warning.code, "graph" -> warning.graph, "message" -> warning.message)
+      warning match {
+        case path: CompilationWarning.OversizedPath =>
+          (fields ++ Map("from" -> path.from, "to" -> path.to,
+            "atomicCostSeconds" -> Double.box(path.atomicCostSeconds), "limitSeconds" -> Double.box(path.limitSeconds))).asJava
+        case duplicate: CompilationWarning.AdjacentDuplicate =>
+          fields.updated("node", duplicate.node).asJava
+      }
+    }.asJava
 
   def inspect(files: JMap[String, String]): JMap[String, AnyRef] = {
     val diagnostics = ListBuffer.empty[JMap[String, AnyRef]]

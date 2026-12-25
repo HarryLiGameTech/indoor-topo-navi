@@ -31,6 +31,17 @@
         <p>Route availability for a particular origin, destination, access context, or routing preference is a routing result rather than a project-validity test. See <a href="../routing/routing-semantics.html#no-route">No-Route Outcomes</a>.</p>
       </section>
 
+      <section id="guidance-warnings">
+        <h2>Guidance Warnings</h2>
+        <p>The compiler returns nonfatal findings in <code>CompilationResult.warnings</code>. Authoring validation exposes these in <code>warnings</code>, separately from <code>diagnostics</code>. An otherwise valid project remains navigable.</p>
+        <dl>
+          <dt><code>ATOMIC_PATH_EXCEEDS_VISION_CUTOFF</code></dt>
+          <dd>The normal walking cost exceeds the lowest limit covering this pair of nodes. Split the path at an intermediate node and add it to the relevant <a href="../topology/paths.html#linear-paths">corridors</a>. An evaluated bidirectional declaration is checked once per configured map. A route that uses the oversized edge also contains a step remark.</dd>
+          <dt><code>ADJACENT_DUPLICATE_LINEAR_PATH_NODE</code></dt>
+          <dd>Remove the adjacent repetition of the indicated node. Guidance treats the run of duplicate IDs as a single position.</dd>
+        </dl>
+      </section>
+
       <section id="validation-phases">
         <h2>Validation Phases</h2>
         <figure>

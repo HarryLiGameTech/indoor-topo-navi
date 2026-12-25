@@ -2,6 +2,7 @@ package compiler
 
 import data.{NavigationGraph, TransportGraph}
 import enums.AttributeValue
+import guidance.GuidanceIndex
 import surfacelang.{DirectionalArrowValue, LinearPathValue}
 
 case class CompilationResult(
@@ -12,5 +13,7 @@ case class CompilationResult(
   directionalArrows: Map[String, Set[DirectionalArrowValue]] = Map.empty,
   metadata: Map[String, AttributeValue] = Map.empty,
   mapAttributes: Map[String, DiscoveryValue] = Map.empty,
-  transportDeclarations: List[TransportDiscovery] = List.empty
+  transportDeclarations: List[TransportDiscovery] = List.empty,
+  guidanceIndex: GuidanceIndex = GuidanceIndex.build(Nil),
+  warnings: Vector[CompilationWarning] = Vector.empty
 )

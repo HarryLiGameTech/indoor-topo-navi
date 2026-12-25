@@ -154,10 +154,10 @@ class TopologyContractTest {
         assertEquals("""
                 2-step route · 12s (~0 min)
 
-                Step 1 | Walk (straight) | Lower | 3s
+                Step 1 | Follow the corridor | Lower | 3s
                   entry → junction
 
-                Step 2 | [Turn LEFT] Walk (straight) | Lower | 9s
+                Step 2 | [Turn LEFT] Follow the corridor | Lower | 9s
                   junction → landing → exit""", route.path("path").asText());
         var steps = route.path("steps");
         assertEquals(2, steps.size());

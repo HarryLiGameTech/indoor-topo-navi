@@ -13,7 +13,7 @@ import java.util.Optional;
 public class CompilationCacheService {
 
     // Change when the serialized CompilationResult or a nested type changes shape.
-    private static final String CACHE_FORMAT = "compilation-v2";
+    private static final String CACHE_FORMAT = "compilation-v3";
 
     private final Path cacheDir;
 

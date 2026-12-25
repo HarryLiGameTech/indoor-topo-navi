@@ -77,7 +77,8 @@ private[navigation] object RouteNetwork {
         else edge.target.localNode.minimumDwellSeconds
       require(edge.cost.isFinite && edge.cost >= 0.0, "Traversal costs must be finite and non-negative")
       require((edge.cost + dwell).isFinite, "Traversal costs including dwell must be finite")
-      edge.copy(cost = edge.cost + dwell, nodeDwellSeconds = dwell)
+      if (dwell == 0.0) edge
+      else edge.copy(cost = edge.cost + dwell, nodeDwellSeconds = dwell, costBeforeDwell = Some(edge.cost))
     }.sortBy { edge =>
       (key(edge.source), key(edge.target), edge.transport.map(_.lineIdentifier).getOrElse(""),
         edge.cost, edge.attributes.toVector.sortBy(_._1).mkString,
