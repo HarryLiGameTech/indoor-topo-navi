@@ -33,7 +33,7 @@ surfaceBodyElement
     | 'ride-from' ridePolicyOperand 'to' ridePolicyOperand requirements  # SurfaceElementRidePolicy
     | 'direction' ID direction=('<->' | '->') ID             # SurfaceElementTransportDirection
     | 'directional-arrow' arrowSpec ID ID                   # SurfaceElementArrow
-    | 'linear-path' linearPathSpec                          # SurfaceElementLinearPath
+    | 'linear-path' linearPathSpec recordAssign?            # SurfaceElementLinearPath
     | 'constraint' ID constraintBody                        # SurfaceElementConstraint
     ;
 

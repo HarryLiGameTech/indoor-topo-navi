@@ -92,10 +92,13 @@ class BuildingCatalogTest {
                         """);
         store.put("lobby", files);
         var cache = new CompilationCacheService(cacheDir);
-        // Recorded for these exact sources under discovery-v1, before AtomicPath carried guidance.
-        String oldKey = "2baae2ce55f2eeb9db1097e98dc4184977ca0ac7464f1fed7f0dad74cede30e9";
-        Files.writeString(cacheDir.resolve(oldKey + ".ser"), "incompatible serialized graph");
-        assertNotEquals(oldKey, cache.generateCacheHash("lobby", files));
+        // Recorded for these exact sources under discovery-v1 and compilation-v2.
+        for (String oldKey : List.of(
+                "2baae2ce55f2eeb9db1097e98dc4184977ca0ac7464f1fed7f0dad74cede30e9",
+                "afd8ede5673a143d4730b43e23faf51f04c586d604654aa3b7cf8cc3e8f8bf04")) {
+            Files.writeString(cacheDir.resolve(oldKey + ".ser"), "incompatible serialized graph");
+            assertNotEquals(oldKey, cache.generateCacheHash("lobby", files));
+        }
         assertTrue(cache.load("lobby", files).isEmpty());
 
         service().compile("lobby", mapper.createObjectNode());

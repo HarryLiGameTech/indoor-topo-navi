@@ -55,12 +55,16 @@ public class AuthoringApiService {
         if (!compilations.tryAcquire()) throw new ApiException(503, "AUTHORING_BUSY", "Authoring capacity is currently in use.");
         try {
             ObjectNode inspection = mapper.valueToTree(AuthoringService.inspect(files));
+            inspection.putArray("warnings");
             if (!inspection.path("diagnostics").isEmpty()) return failure(inspection,
                     new ApiException(422, "INVALID_TOPOSCRIPT", "Source parsing failed."));
             Map<String, Object> params;
             try { params = parameters.resolve(inspection, userParams); }
             catch (ApiException error) { return failure(inspection, error); }
-            try { TopoNaviService.compile(files, params); }
+            try {
+                var result = TopoNaviService.compile(files, params);
+                inspection.set("warnings", mapper.valueToTree(AuthoringService.warnings(result)));
+            }
             catch (RuntimeException error) {
                 String message = error.getMessage() == null ? "Source compilation failed." : error.getMessage();
                 inspection.withArray("diagnostics").addObject().put("stage", "compile")

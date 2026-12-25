@@ -261,24 +261,12 @@ class TopoMapVisitor extends CoreLangVisitor[SurfaceSyntax] {
     }
   }
 
-  override def visitSurfaceElementTopoNode(ctx: SurfaceElementTopoNodeContext): TopoNodeExpr = {
-    val recordFields = Option(ctx.recordAssign()) match {
-      case Some(recordCtx) =>
-        val assignments = if (recordCtx.fieldAssign() == null) Seq.empty
-        else recordCtx.fieldAssign().asScala
+  private def record(ctx: RecordAssignContext): Expr.Record =
+    Expr.Record(Option(ctx).iterator.flatMap(_.fieldAssign().asScala)
+      .map(field => field.ID().getText -> field.expr().visit).toMap)
 
-        assignments.map { fieldAssignment =>
-          (fieldAssignment.ID().getText, fieldAssignment.expr.visit)
-        }.toMap
-
-      case None => Map.empty
-    }
-
-    TopoNodeExpr(
-      name = ctx.ID().getText,
-      data = Expr.Record(recordFields)
-    )
-  }
+  override def visitSurfaceElementTopoNode(ctx: SurfaceElementTopoNodeContext): TopoNodeExpr =
+    TopoNodeExpr(ctx.ID().getText, record(ctx.recordAssign()))
 
   override def visitSurfaceElementAtomicPath(ctx: SurfaceElementAtomicPathContext): AtomicPathExpr = {
     // 1. Parse Path Specification: [ A -> B ] or [ A <-> B ]
@@ -290,15 +278,6 @@ class TopoMapVisitor extends CoreLangVisitor[SurfaceSyntax] {
     // Grammar: '[' ID ('<'? '->' ID) ']'
     val isBidirectional = pathCtx.getText.contains("<->")
 
-    // 2. Parse Data (Record Assign)
-    val recordCtx = ctx.recordAssign()
-    val assignments = if (recordCtx.fieldAssign() == null) Seq.empty
-    else recordCtx.fieldAssign().asScala
-
-    val fields = assignments.map { fieldAssignment =>
-      (fieldAssignment.ID().getText, fieldAssignment.expr.visit)
-    }.toMap
-
     val access = parseAccessAnnotations(
       ctx.accessAnnotation().asScala.toSeq,
       s"Atomic path '$from -> $to'"
@@ -308,7 +287,7 @@ class TopoMapVisitor extends CoreLangVisitor[SurfaceSyntax] {
       from = from,
       to = to,
       bidirectional = isBidirectional,
-      data = Expr.Record(fields),
+      data = record(ctx.recordAssign()),
       constraints = access.constraints,
       uncertainAccess = access.uncertainAccess
     )
@@ -326,11 +305,7 @@ class TopoMapVisitor extends CoreLangVisitor[SurfaceSyntax] {
         throw new RuntimeException(s"Invalid station node reference '$nodeRefExpr'. Expected 'MapName::NodeName'")
     }
 
-    val recordFields = Option(ctx.recordAssign())
-      .flatMap(rc => Option(rc.fieldAssign()))
-      .map(_.asScala.map(f => (f.ID().getText, f.expr().visit)).toMap)
-      .getOrElse(Map.empty)
-
+    val stationData = record(ctx.recordAssign())
     val access = parseAccessAnnotations(
       ctx.accessAnnotation().asScala.toSeq,
       s"Station '$stationName'"
@@ -348,7 +323,7 @@ class TopoMapVisitor extends CoreLangVisitor[SurfaceSyntax] {
         StationDef(
           stationName,
           nodeRef,
-          Expr.Record(recordFields),
+          stationData,
           constraints = access.constraints,
           uncertainAccess = access.uncertainAccess,
           outOfOrder = outOfOrder
@@ -357,7 +332,7 @@ class TopoMapVisitor extends CoreLangVisitor[SurfaceSyntax] {
         StationDef(
           stationName,
           nodeRef,
-          Expr.Record(recordFields),
+          stationData,
           departConstraints = access.constraints,
           departUncertainAccess = access.uncertainAccess,
           outOfOrder = outOfOrder
@@ -366,7 +341,7 @@ class TopoMapVisitor extends CoreLangVisitor[SurfaceSyntax] {
         StationDef(
           stationName,
           nodeRef,
-          Expr.Record(recordFields),
+          stationData,
           arriveConstraints = access.constraints,
           arriveUncertainAccess = access.uncertainAccess,
           outOfOrder = outOfOrder
@@ -430,6 +405,6 @@ class TopoMapVisitor extends CoreLangVisitor[SurfaceSyntax] {
     val nodeNames: List[String] = ctx.linearPathSpec().ID().asScala.map(_.getText).toList
     if (nodeNames.size < 3)
       throw new RuntimeException("linear-path must contain at least 3 nodes")
-    LinearPathExpr(nodeNames)
+    LinearPathExpr(nodeNames, record(ctx.recordAssign()))
   }
 }

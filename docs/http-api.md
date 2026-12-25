@@ -138,7 +138,16 @@ Successful route fields:
 | `path` | Human-readable route text; use structured steps for application logic |
 | `deprecations` | Field migration notices |
 
-Steps have a one-based `step`, `type`, `costSeconds`, `waypoints`, `tags`, `requiredActions`, and `requiredActionEvents`. Walking types are `Walk` and `WalkStraight`, with `graph`, `from`, and `to`; straight segments can also contain `turnDirection` and `turnAtNode`. Transport steps use `type: "Transport"`, `description`, `fromGraph`, and `toGraph`. Preserve action events and any step-level uncertainty metadata when displaying instructions.
+Steps have a one-based `step`, `type`, `costSeconds`, `waypoints`, `tags`, `requiredActions`, and `requiredActionEvents`. Walking types are `Walk` and `WalkStraight`, with `graph`, `from`, and `to`. Both can include `turnDirection` and `turnAtNode` at the start of the step. Transport steps use `type: "Transport"`, `description`, `fromGraph`, and `toGraph`. Preserve action events and any step-level uncertainty metadata when displaying instructions.
+
+`WalkStraight` means the step follows a continuous [declared corridor](topo-script-reference/topology/paths.html#linear-paths), which may bend gradually. A matching turn starts a step. An opaque traversal forms its own step. The map's lowest applicable `vision_cutoff` limits the combined atomic walking costs. Node dwell contributes to `costSeconds` and stays outside the visibility budget. These boundaries leave route selection and total cost unchanged.
+
+Walking steps may include a `remarks` array. Preserve all entries. Steps with no remarks omit the field.
+
+| Code | Meaning |
+|---|---|
+| `ATOMIC_PATH_EXCEEDS_VISION_CUTOFF` | The complete traversal exceeds the map limit and occupies one step. `atomicCostSeconds` excludes dwell. `limitSeconds` is the applicable cutoff. |
+| `AMBIGUOUS_TURN` | Matching arrows yield conflicting directions for this approach. The outgoing step starts at the anchor and omits both turn fields. Avoid inferring a direction. |
 
 Route waypoints use a **local** `nodeId` plus `graph`; form `${graph}::${nodeId}` when querying their details. This differs from topology-query records, whose `nodeId` is already qualified. Waypoints also carry available display metadata and `isTrivial`/`isIntermediate` flags. Prefer `waypoints` over the legacy human-readable `namedWaypoints` field. Walking `from`/`to` strings are display text, not stable node IDs.
 
@@ -314,6 +323,27 @@ After source inspection, the response includes:
 | `constraints.complete` | Whether parsing produced a complete declaration catalogue |
 | `parameters` | Root input declarations with `name`, `type`, and `source` |
 | `diagnostics` | Diagnostic `stage`, `message`, and source location where available |
+| `warnings` | Nonfatal compilation findings for the submitted parameters. Empty when there are none. |
+
+Warnings alone preserve HTTP 200, `valid: true` and an empty `diagnostics` array. Each warning includes `code`, `graph` and `message`. `ADJACENT_DUPLICATE_LINEAR_PATH_NODE` identifies the repeated `node`. `ATOMIC_PATH_EXCEEDS_VISION_CUTOFF` identifies an evaluated atomic path whose normal walking cost exceeds its strictest corridor limit. Each bidirectional declaration generates at most one such warning per configured map.
+
+For example, an author can act on the following validation response fragment.
+
+```json
+{
+  "valid": true,
+  "diagnostics": [],
+  "warnings": [{
+    "code": "ATOMIC_PATH_EXCEEDS_VISION_CUTOFF",
+    "graph": "Lobby",
+    "from": "B",
+    "to": "C",
+    "atomicCostSeconds": 6,
+    "limitSeconds": 5,
+    "message": "Add an intermediate node and split this atomic path."
+  }]
+}
+```
 
 Constraint scope kinds are `root`, `map`, and `transport`. Locations are one-based. The catalogue lists declarations, including constraints that evaluate to false; it does not report their truth values. Unfinished source can return partial entries with `complete: false`.
 

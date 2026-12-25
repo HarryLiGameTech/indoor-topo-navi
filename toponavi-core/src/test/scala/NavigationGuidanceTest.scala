@@ -2,6 +2,7 @@ import data.*
 import enums.AttributeValue.{ListValue, StringValue}
 import enums.RouteEdgeCategory.{Transport, Walking}
 import enums.TPCCRelationship.LEFT
+import guidance.{GuidanceIndex, NavigationGuidanceBuilder, Occurrence}
 import org.junit.runner.RunWith
 import org.scalatest.flatspec.AnyFlatSpec
 import org.scalatest.matchers.should.Matchers
@@ -31,28 +32,32 @@ class NavigationGuidanceTest extends AnyFlatSpec with Matchers {
 
   it should "segment lazily once for both projections and return fresh step maps" in {
     var lookups = 0
-    val segment = new LinearSegment("Lower", List("A", "B", "C")) {
-      override def contains(a: String, b: String): Boolean = {
+    val segments = List(LinearSegment("Lower", List("A", "B", "C")))
+    val index = GuidanceIndex.build(segments)
+    val counted = new GuidanceIndex {
+      export index.{linearSegments, turnHints, corridor, turns, visionCutoffSeconds}
+      override def occurrences(graph: String, from: String, to: String): Vector[Occurrence] = {
         lookups += 1
-        super.contains(a, b)
+        index.occurrences(graph, from, to)
       }
     }
-    val plan = route(walk(node("A"), node("B"))).copy(linearSegments = List(segment))
+    val plan = route(walk(node("A"), node("B"))).withGuidance(counted)
     plan.totalCost shouldBe 1.0
     lookups shouldBe 0
-    plan.prettyPrint should include("Walk (straight)")
+    plan.prettyPrint should include("Follow the corridor")
     lookups shouldBe 1
     val step = plan.toStructuredSteps.get(0)
     step.put("type", "mutated by caller")
     plan.toStructuredSteps.get(0).get("type") shouldBe "WalkStraight"
     lookups shouldBe 1
 
+    plan.guidance shouldBe NavigationGuidanceBuilder.build(plan.routeEdges, segments, Nil)
     val plain = plan.copy(linearSegments = Nil)
     plain.toStructuredSteps.get(0).get("type") shouldBe "Walk"
     plan.guidance.legs.flatMap(_.edges) shouldBe plan.routeEdges.toVector
   }
 
-  it should "keep the legacy walk labels, waypoint positions and per-traversal disclosures" in {
+  it should "keep the endpoint labels, waypoint positions and per-traversal disclosures" in {
     val first = walk(node("A"), node("B"), 2.25).copy(
       attributes = Map(
         "tags" -> ListValue(List(StringValue("indoor"), StringValue("door"))),
@@ -76,8 +81,7 @@ class NavigationGuidanceTest extends AnyFlatSpec with Matchers {
     step.keySet.asScala.toList shouldBe List("step", "type", "graph", "from", "to", "namedWaypoints",
       "waypoints", "costSeconds", "tags", "requiredActions", "requiredActionEvents", "uncertainAccess")
     step.get("from") shouldBe "A (At A)"
-    // Legacy 'to' uses the source description of the last edge.
-    step.get("to") shouldBe "C (At B)"
+    step.get("to") shouldBe "C (At C)"
     step.get("namedWaypoints") shouldBe List("A (At A)", "B (At B)", "C (At C)").asJava
     val waypoints = step.get("waypoints").asInstanceOf[java.util.List[java.util.Map[String, Object]]].asScala
     waypoints.map(_.get("isIntermediate")).toList shouldBe List(false, true, false)
@@ -105,10 +109,10 @@ class NavigationGuidanceTest extends AnyFlatSpec with Matchers {
     plan.prettyPrint shouldBe
       """4-step route · 66s (~1 min)
         |
-        |Step 1 | Walk (straight) | Lower | 1s
+        |Step 1 | Follow the corridor | Lower | 1s
         |  A → B
         |
-        |Step 2 | [Turn LEFT] Walk (straight) | Lower | 2s
+        |Step 2 | [Turn LEFT] Follow the corridor | Lower | 2s
         |  B → D → E
         |
         |Step 3 | Take Lift | 62s
@@ -134,18 +138,18 @@ class NavigationGuidanceTest extends AnyFlatSpec with Matchers {
     reverse.toStructuredSteps.get(1).get("turnDirection") shouldBe "RIGHT"
   }
 
-  it should "retain endpoint-based matching and ignore hints within a single legacy segment" in {
+  it should "match only consecutive edges and include turns on both kinds of walk" in {
     val plan = route(walk(node("A"), node("C")), walk(node("C"), node("D")), walk(node("D"), node("E"))).copy(
       linearSegments = List(LinearSegment("Lower", List("A", "B", "C", "D"))),
       turnHints = List(TurnHint("Lower", "C", "A", true, "D", LEFT), TurnHint("Lower", "D", "C", true, "E", LEFT))
     )
     val steps = plan.toStructuredSteps.asScala
-    steps.map(_.get("type")).toList shouldBe List("WalkStraight", "Walk")
-    steps.exists(_.containsKey("turnDirection")) shouldBe false
-    plan.prettyPrint should not include "[Turn"
+    steps.map(_.get("type")).toList shouldBe List("Walk", "WalkStraight", "Walk")
+    steps.flatMap(step => Option(step.get("turnAtNode"))).toList shouldBe List("C", "D")
+    plan.prettyPrint.linesIterator.count(_.contains("[Turn LEFT]")) shouldBe 2
   }
 
-  it should "filter generated waypoints before abbreviating long walks and retain the empty-label fallback" in {
+  it should "filter generated waypoints before abbreviating long walks and hide internal endpoints" in {
     val internal = node("n_" + "a" * 32)
     val nodes = List(node("A"), internal, node("B"), node("C"), node("D"), node("E"), node("F"), node("G"))
     val plan = route(nodes.zip(nodes.tail).map((a, b) => walk(a, b))*)
@@ -154,7 +158,8 @@ class NavigationGuidanceTest extends AnyFlatSpec with Matchers {
 
     val other = node("n_" + "b" * 32)
     val hidden = route(walk(internal, other))
-    hidden.prettyPrint should endWith(s"${internal.localNode.identifier} → ${other.localNode.identifier}")
+    hidden.prettyPrint should endWith("Continue for 1s")
+    hidden.prettyPrint should not include "n_"
     hidden.toStructuredSteps.get(0).get("namedWaypoints") shouldBe List.empty.asJava
   }
 }

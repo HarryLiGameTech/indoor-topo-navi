@@ -230,7 +230,7 @@
           <dd>A local value binding. The expression form <code>let name = value in body</code> limits the name to the body; declaration forms may also appear inside supported source bodies. See <a href="language/language-and-execution-model.html#expressions-and-evaluation">Expressions and Evaluation</a>.</dd>
 
           <dt id="term-linear-path">Linear path</dt>
-          <dd>A <code>linear-path</code> hint listing nodes in their physical order along one straight walking line. It groups route output but does not create connectivity. See <a href="topology/paths.html#linear-paths">Straight-Line Hints</a>.</dd>
+          <dd>A <code>linear-path</code> lists consecutive nodes along a continuous corridor, which may bend gradually. It groups walking instructions and can limit their duration with <code>vision_cutoff</code>. See <a href="topology/paths.html#linear-paths">Continuous Corridors and Visibility</a>.</dd>
 
           <dt id="term-list">List</dt>
           <dd>An ordered value containing elements of one inferred type. See <a href="language/language-and-execution-model.html#types">Composite Types</a>.</dd>

@@ -49,7 +49,7 @@ object SpatialMetadataExtractor {
 
     // 1. Surface-level lines/arrows — always extracted
     val linearPathsPerGraph: Map[String, Set[LinearPathValue]] =
-      elaboratedMaps.map { case (name, mapVal) => name -> mapVal.lines }
+      elaboratedMaps.map { case (name, mapVal) => name -> mapVal.lines.toSet }
 
     val arrowsPerGraph: Map[String, Set[DirectionalArrowValue]] =
       elaboratedMaps.map { case (name, mapVal) => name -> mapVal.arrows }

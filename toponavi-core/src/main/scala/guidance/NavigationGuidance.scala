@@ -1,6 +1,6 @@
 package guidance
 
-import data.{GlobalNode, LinearSegment, RouteEdge, RouteNodeInfoProjection}
+import data.{GlobalNode, RouteEdge, RouteNodeInfoProjection}
 import enums.TPCCRelationship
 
 /** A partition of the selected route, shared by all output formats. */
@@ -22,31 +22,31 @@ enum GuidanceRemark {
   case AtomicPathExceedsVisionCutoff(atomicCostSeconds: Double, limitSeconds: Double)
 }
 
-// The segment and legacy labels keep the three-argument builder compatible until the DSL switch.
 final case class WalkLeg(
   edges: Vector[RouteEdge],
-  segment: Option[LinearSegment] = None,
-  turnAtStart: Option[ResolvedTurn] = None,
   matchingCorridors: Set[CorridorRef] = Set.empty,
-  remarks: Vector[GuidanceRemark] = Vector.empty,
-  private[guidance] val legacyLabels: Boolean = true
+  turnAtStart: Option[ResolvedTurn] = None,
+  remarks: Vector[GuidanceRemark] = Vector.empty
 ) extends GuidanceLeg {
   require(edges.nonEmpty, "A walking leg needs at least one edge")
 
   def graphId: String = edges.head.source.owningGraph.identifier
-  def followsCorridor: Boolean = segment.nonEmpty || matchingCorridors.nonEmpty
+  def followsCorridor: Boolean = matchingCorridors.nonEmpty
   override lazy val costSeconds: Double = edges.iterator.map(_.cost).sum
 
   private[guidance] def hiddenStart: Boolean =
-    !legacyLabels && RouteNodeInfoProjection.isInternalNode(edges.head.source.localNode.identifier)
+    RouteNodeInfoProjection.isInternalNode(edges.head.source.localNode.identifier)
   private[guidance] def hiddenEnd: Boolean =
-    !legacyLabels && RouteNodeInfoProjection.isInternalNode(edges.last.target.localNode.identifier)
+    RouteNodeInfoProjection.isInternalNode(edges.last.target.localNode.identifier)
 }
 
 object WalkLeg {
-  // Preserve exact decimal boundaries when removing dwell and accumulating traversal time.
+  // Older direct callers may provide only the total and dwell.
   private[guidance] def traversalSeconds(edge: RouteEdge): BigDecimal =
-    BigDecimal.decimal(edge.cost) - BigDecimal.decimal(edge.nodeDwellSeconds)
+    edge.costBeforeDwell match {
+      case Some(seconds) => BigDecimal.decimal(seconds)
+      case None => BigDecimal.decimal(edge.cost) - BigDecimal.decimal(edge.nodeDwellSeconds)
+    }
 }
 
 final case class NonWalkingLeg(edge: RouteEdge) extends GuidanceLeg {

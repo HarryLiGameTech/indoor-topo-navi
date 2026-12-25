@@ -2,7 +2,7 @@ package data
 
 import enums.*
 import enums.VisitingMode.Normal
-import guidance.{EdgeGuidanceMetadata, GuidanceStepProjector, GuidanceTextRenderer, NavigationGuidance, NavigationGuidanceBuilder}
+import guidance.{EdgeGuidanceMetadata, GuidanceIndex, GuidanceStepProjector, GuidanceTextRenderer, NavigationGuidance, NavigationGuidanceBuilder}
 
 import scala.collection.mutable
 
@@ -103,7 +103,9 @@ case class RouteEdge(
   uncertainAccess: Option[UncertainAccess] = None,
   transport: Option[TransportTraversal] = None,
   nodeDwellSeconds: Double = 0.0,
-  guidance: EdgeGuidanceMetadata = EdgeGuidanceMetadata()
+  guidance: EdgeGuidanceMetadata = EdgeGuidanceMetadata(),
+  // A rounded sum cannot recover the original traversal time at a strict visibility boundary.
+  costBeforeDwell: Option[Double] = None
 ) {
   def physicalDemandScore: Double = transport match {
     case Some(traversal) => traversal.physicalDemandScore(cost - nodeDwellSeconds) + nodeDwellSeconds
@@ -222,7 +224,8 @@ case class NavigationOutputPath(
   routeNodes: List[GlobalNode],
   routeEdges: List[RouteEdge],
   linearSegments: List[LinearSegment] = List.empty,
-  turnHints: List[TurnHint] = List.empty
+  turnHints: List[TurnHint] = List.empty,
+  private val compiledGuidance: Option[GuidanceIndex] = None
 ) extends NavigatablePath {
 
   def totalCost: Double = routeEdges.map(_.cost).sum
@@ -240,9 +243,16 @@ case class NavigationOutputPath(
 
   def physicalDemandScore: Double = routeEdges.map(_.physicalDemandScore).sum
 
+  def withGuidance(index: GuidanceIndex): NavigationOutputPath =
+    copy(linearSegments = index.linearSegments, turnHints = index.turnHints, compiledGuidance = Some(index))
+
+  // A direct caller can replace the annotations via copy. Only reuse their original index.
+  lazy val guidanceIndex: GuidanceIndex = compiledGuidance
+    .filter(i => (i.linearSegments eq linearSegments) && (i.turnHints eq turnHints))
+    .getOrElse(GuidanceIndex.build(linearSegments, turnHints))
+
   // Risk comparison can inspect several plans. Segment only the one requested for presentation.
-  lazy val guidance: NavigationGuidance =
-    NavigationGuidanceBuilder.build(routeEdges, linearSegments, turnHints)
+  lazy val guidance: NavigationGuidance = NavigationGuidanceBuilder.build(routeEdges, guidanceIndex)
 
   def prettyPrint: String = GuidanceTextRenderer.render(guidance, totalCost)
 
