@@ -1,7 +1,7 @@
 package com.e611.toponavi.web.controller;
 
 import com.e611.toponavi.web.api.ApiException;
-import com.e611.toponavi.web.cache.CompilationCacheService;
+import com.e611.toponavi.web.cache.DiskCompilationCache;
 import com.e611.toponavi.web.project.InMemoryProjectStore;
 import com.e611.toponavi.web.project.SourceDirectories;
 import com.e611.toponavi.web.query.FilterParser;
@@ -59,7 +59,7 @@ class TopologyContractTest {
                 }
                 """);
         publish();
-        buildings = new BuildingService(store, new CompilationCacheService(root.resolve("cache")), new CompilationParameterResolver(), mapper);
+        buildings = new BuildingService(store, new DiskCompilationCache(root.resolve("cache")), new CompilationParameterResolver(), mapper);
         query = new TopologyQueryService(buildings, new FilterParser(16, 256, 1024, 16384, 256), mapper);
     }
 

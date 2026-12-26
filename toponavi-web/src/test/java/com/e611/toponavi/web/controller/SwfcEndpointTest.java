@@ -2,7 +2,7 @@ package com.e611.toponavi.web.controller;
 
 import com.e611.toponavi.web.api.ApiErrors;
 import com.e611.toponavi.web.auth.ApiAccessPolicy;
-import com.e611.toponavi.web.cache.CompilationCacheService;
+import com.e611.toponavi.web.cache.DiskCompilationCache;
 import com.e611.toponavi.web.project.SourceDirectories;
 import com.e611.toponavi.web.query.FilterParser;
 import com.e611.toponavi.web.query.TopologyQueryService;
@@ -34,7 +34,7 @@ class SwfcEndpointTest {
     static void setup() {
         var store = SourceDirectories.storeOf(Path.of("../examples").toAbsolutePath().normalize());
         var parameters = new CompilationParameterResolver();
-        buildings = new BuildingService(store, new CompilationCacheService(cache), parameters, MAPPER);
+        buildings = new BuildingService(store, new DiskCompilationCache(cache), parameters, MAPPER);
         var queries = new TopologyQueryService(buildings, new FilterParser(16, 256, 1024, 16384, 256), MAPPER);
         mvc = MockMvcBuilders.standaloneSetup(new TopoController(buildings, queries,
                 new NavigationApiService(buildings, MAPPER), new AuthoringApiService(parameters, MAPPER, 512, 4194304, 2),

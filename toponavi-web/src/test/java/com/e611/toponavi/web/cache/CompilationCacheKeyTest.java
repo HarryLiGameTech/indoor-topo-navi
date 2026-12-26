@@ -1,0 +1,42 @@
+package com.e611.toponavi.web.cache;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.TreeMap;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+
+class CompilationCacheKeyTest {
+    @Test
+    void matchesTheOriginalV3DigestRegardlessOfInputOrder() {
+        var files = new TreeMap<String, String>();
+        files.put("root", "root 示例() {}\n");
+        files.put("入口.tmap", "入口 \r\n");
+        files.put("configuration", "building-includes {}");
+        var params = new TreeMap<String, Object>();
+        params.put("limit", 5L);
+        params.put("clear", true);
+        params.put("zone", "南楼");
+        params.put("scale", 1.5);
+
+        // Captured from CompilationCacheService before extracting the key.
+        var key = CompilationCacheKey.of("building", files, params);
+        assertEquals("464390dbcd4cbeeedb90d9663c2bf5dcb2045aa6f17b1ea3822589925ea438bf", key.hash());
+        assertEquals(key, CompilationCacheKey.of("building", files.descendingMap(), params.descendingMap()));
+    }
+
+    @Test
+    void distinguishesBuildingFileBoundariesAndTypedParameters() {
+        var files = Map.of("a", "bc");
+        var params = Map.<String, Object>of("limit", 5L);
+        var key = CompilationCacheKey.of("Lobby", files, params);
+        assertNotEquals(key, CompilationCacheKey.of("lobby", files, params));
+        assertNotEquals(key, CompilationCacheKey.of("Lobby", Map.of("ab", "c"), params));
+        assertNotEquals(key, CompilationCacheKey.of("Lobby", Map.of("a", "bc\n"), params));
+        assertNotEquals(key, CompilationCacheKey.of("Lobby", files, Map.of("cost", 5L)));
+        assertNotEquals(key, CompilationCacheKey.of("Lobby", files, Map.of("limit", 6L)));
+        assertNotEquals(key, CompilationCacheKey.of("Lobby", files, Map.of("limit", "5")));
+    }
+}

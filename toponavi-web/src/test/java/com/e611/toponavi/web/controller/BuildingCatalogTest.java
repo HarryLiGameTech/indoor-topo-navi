@@ -1,7 +1,7 @@
 package com.e611.toponavi.web.controller;
 
 import com.e611.toponavi.web.api.ApiException;
-import com.e611.toponavi.web.cache.CompilationCacheService;
+import com.e611.toponavi.web.cache.DiskCompilationCache;
 import com.e611.toponavi.web.project.InMemoryProjectStore;
 import com.e611.toponavi.web.service.BuildingService;
 import com.e611.toponavi.web.service.CompilationParameterResolver;
@@ -22,7 +22,7 @@ class BuildingCatalogTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     private BuildingService service() {
-        return new BuildingService(store, new CompilationCacheService(cacheDir), new CompilationParameterResolver(), mapper);
+        return new BuildingService(store, new DiskCompilationCache(cacheDir), new CompilationParameterResolver(), mapper);
     }
 
     private static ApiException error(Runnable call) {
@@ -91,21 +91,42 @@ class BuildingCatalogTest {
                         }
                         """);
         store.put("lobby", files);
-        var cache = new CompilationCacheService(cacheDir);
         // Recorded for these exact sources under discovery-v1 and compilation-v2.
-        for (String oldKey : List.of(
+        var oldKeys = List.of(
                 "2baae2ce55f2eeb9db1097e98dc4184977ca0ac7464f1fed7f0dad74cede30e9",
-                "afd8ede5673a143d4730b43e23faf51f04c586d604654aa3b7cf8cc3e8f8bf04")) {
+                "afd8ede5673a143d4730b43e23faf51f04c586d604654aa3b7cf8cc3e8f8bf04");
+        for (String oldKey : oldKeys) {
             Files.writeString(cacheDir.resolve(oldKey + ".ser"), "incompatible serialized graph");
-            assertNotEquals(oldKey, cache.generateCacheHash("lobby", files));
         }
-        assertTrue(cache.load("lobby", files).isEmpty());
 
         service().compile("lobby", mapper.createObjectNode());
-        var restored = cache.load("lobby", files).orElseThrow().getResult();
+        for (String oldKey : oldKeys) {
+            assertEquals("incompatible serialized graph", Files.readString(cacheDir.resolve(oldKey + ".ser")));
+        }
+        var restored = new DiskCompilationCache(cacheDir).getOrCompile("lobby", files, Map.of(),
+                () -> fail("Expected the v3 entry written by BuildingService"));
         var paths = scala.jdk.javaapi.CollectionConverters.asJava(restored.graphs().apply("Lobby").adjacencyList());
         assertEquals(2, paths.size());
         assertTrue(paths.stream().allMatch(path -> path.guidance().transparent()));
+    }
+
+    @Test
+    void cacheLookupAndCompilerUseOneSnapshotEvenIfTheBuildingChangesDuringLookup() {
+        var files = Map.of(
+                "configuration", "building-includes { submap Lobby }",
+                "root", "root Building(cost: Int) {}",
+                "Lobby", "topo-map Lobby() {\n let params = {area = 1}\n topo-node door\n}\n");
+        store.put("lobby", files);
+        var service = new BuildingService(store, (id, snapshot, params, compiler) -> {
+            assertEquals("lobby", id);
+            assertEquals(files, snapshot);
+            assertEquals(Map.of("cost", 5L), params);
+            store.put(id, Map.of("configuration", "building-includes {}"));
+            return compiler.get();
+        }, new CompilationParameterResolver(), mapper);
+
+        var result = service.compile("lobby", mapper.createObjectNode().put("cost", 5));
+        assertTrue(result.graphs().contains("Lobby"));
     }
 
     @Test

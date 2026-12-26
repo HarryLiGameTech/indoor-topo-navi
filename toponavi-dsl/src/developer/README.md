@@ -32,6 +32,6 @@ By default, the serialized `CompilationResult` is written to `~/.toponavi/tester
 ./gradlew :toponavi-dsl:swfcRoutePlanningTester --args='/absolute/path/to/tester_swfc'
 ```
 
-These programs print routes and diagnostics for their hard-coded example endpoints. Regenerate caches after changing compiler or graph classes; Java serialization is not a stable interchange format across code revisions. The web service's `CompilationCacheService` uses a separate cache and is not exercised by these utilities.
+These programs print routes and diagnostics for their hard-coded example endpoints. Regenerate caches after changing compiler or graph classes because Java serialization can change across code revisions. The web service's `DiskCompilationCache` uses a separate cache that these utilities do not exercise.
 
 Automated serialization coverage lives in `CompilationSerializationTest`. It compiles a small parameterized project, writes and reads an in-memory object stream, verifies restored graph references, and checks walking and transport routes under both planning modes. It does not depend on a user's home directory or the example datasets.

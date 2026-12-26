@@ -2,7 +2,7 @@ package com.e611.toponavi.web.controller;
 
 import com.e611.toponavi.web.api.ApiErrors;
 import com.e611.toponavi.web.auth.ApiAccessPolicy;
-import com.e611.toponavi.web.cache.CompilationCacheService;
+import com.e611.toponavi.web.cache.DiskCompilationCache;
 import com.e611.toponavi.web.project.InMemoryProjectStore;
 import com.e611.toponavi.web.query.FilterParser;
 import com.e611.toponavi.web.query.TopologyQueryService;
@@ -18,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -50,13 +51,13 @@ class GuidanceContractTest {
                     """);
     private final ObjectMapper mapper = new ObjectMapper();
     private MockMvc mvc;
-    private CompilationCacheService cache;
+    @TempDir Path directory;
 
     @BeforeEach
-    void setup(@TempDir Path directory) {
+    void setup() {
         var store = new InMemoryProjectStore();
         store.put("hall", FILES);
-        cache = new CompilationCacheService(directory);
+        var cache = new DiskCompilationCache(directory);
         var parameters = new CompilationParameterResolver();
         var buildings = new BuildingService(store, cache, parameters, mapper);
         mvc = MockMvcBuilders.standaloneSetup(new TopoController(buildings,
@@ -87,7 +88,9 @@ class GuidanceContractTest {
         assertEquals("C", warning.path("to").asText());
         assertEquals("Add an intermediate node and split this atomic path.", warning.path("message").asText());
 
-        assertTrue(cache.load("hall", FILES, params).isEmpty());
+        try (var entries = Files.list(directory)) {
+            assertTrue(entries.findAny().isEmpty(), "Authoring validation must bypass the building cache");
+        }
         for (String mode : List.of("fullyInformed", "partiallyInformed")) {
             var body = Map.of("startNode", "Lobby::A", "endNode", "Lobby::E", "userParams", params, "routingMode", mode);
             var route = request(ROUTE, body, 200);
@@ -108,7 +111,8 @@ class GuidanceContractTest {
             assertEquals(warning.path("limitSeconds"), remark.path("limitSeconds"));
             assertEquals(route, request(ROUTE, body, 200));
         }
-        var restored = cache.load("hall", FILES, params).orElseThrow().getResult();
+        var restored = new DiskCompilationCache(directory).getOrCompile("hall", FILES, params,
+                () -> fail("Expected the route request to populate the disk cache"));
         assertEquals(1, restored.warnings().size());
         assertEquals(5.0, restored.guidanceIndex().visionCutoffSeconds("Lobby", "C", "B").get());
         assertEquals(2, restored.guidanceIndex().turns("Lobby", "B", "C").size());

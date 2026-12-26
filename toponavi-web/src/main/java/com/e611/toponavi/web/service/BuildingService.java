@@ -4,7 +4,7 @@ import api.AuthoringService;
 import api.TopoNaviService;
 import compiler.CompilationResult;
 import com.e611.toponavi.web.api.ApiException;
-import com.e611.toponavi.web.cache.CompilationCacheService;
+import com.e611.toponavi.web.cache.CompilationCache;
 import com.e611.toponavi.web.project.ProjectSnapshot;
 import com.e611.toponavi.web.project.ProjectStore;
 import com.e611.toponavi.web.project.ProjectStoreUnavailableException;
@@ -25,11 +25,11 @@ import java.util.Optional;
 public class BuildingService {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(BuildingService.class);
     private final ProjectStore store;
-    private final CompilationCacheService cache;
+    private final CompilationCache cache;
     private final CompilationParameterResolver parameters;
     private final ObjectMapper mapper;
 
-    public BuildingService(ProjectStore store, CompilationCacheService cache, CompilationParameterResolver parameters,
+    public BuildingService(ProjectStore store, CompilationCache cache, CompilationParameterResolver parameters,
                            ObjectMapper mapper) {
         this.store = store;
         this.cache = cache;
@@ -56,16 +56,14 @@ public class BuildingService {
         JsonNode inspection = mapper.valueToTree(AuthoringService.inspect(files));
         if (!inspection.path("diagnostics").isEmpty())
             throw new ApiException(500, "INVALID_BUILDING", "The installed building has invalid or missing source files.");
-        Map<String, Object> params = parameters.resolve(inspection, userParams);
-        return cache.load(buildingId, files, params).map(CompilationCacheService.CachedResult::getResult).orElseGet(() -> {
-            CompilationResult result;
-            try { result = TopoNaviService.compile(files, params); }
-            catch (RuntimeException error) {
+        Map<String, Object> params = Map.copyOf(parameters.resolve(inspection, userParams));
+        return cache.getOrCompile(buildingId, files, params, () -> {
+            try {
+                return TopoNaviService.compile(files, params);
+            } catch (RuntimeException error) {
                 LOG.error("Installed building compilation failed: {}", buildingId, error);
                 throw new ApiException(500, "INVALID_BUILDING", "The installed building could not be compiled.");
             }
-            cache.save(buildingId, files, params, result);
-            return result;
         });
     }
 

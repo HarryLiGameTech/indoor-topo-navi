@@ -1,7 +1,7 @@
 package com.e611.toponavi.web.project;
 
 import com.e611.toponavi.web.api.ApiException;
-import com.e611.toponavi.web.cache.CompilationCacheService;
+import com.e611.toponavi.web.cache.DiskCompilationCache;
 import com.e611.toponavi.web.query.FilterParser;
 import com.e611.toponavi.web.query.TopologyQueryService;
 import com.e611.toponavi.web.service.BuildingService;
@@ -330,7 +330,7 @@ class ProjectStoreIntegrationTest {
         assertEquals(Map.of("v2", "second"), fresh.files());
 
         // A request that already holds its snapshot can finish computing after the project is deleted...
-        BuildingService local = new BuildingService(new SnapshotOnlyStore(inFlight), new CompilationCacheService(localCache),
+        BuildingService local = new BuildingService(new SnapshotOnlyStore(inFlight), new DiskCompilationCache(localCache),
                 new CompilationParameterResolver(), MAPPER);
         assertEquals(inFlight.files(), local.files("Snapshot"));
         assertTrue(store.delete(id));
@@ -348,7 +348,7 @@ class ProjectStoreIntegrationTest {
         assertEquals("BUILDING_NOT_FOUND", http.post("/api/v1/buildings/indigobj/maps/query", Map.of()).code());
 
         InMemoryProjectStore sources = SourceDirectories.storeOf(EXAMPLES);
-        BuildingService local = new BuildingService(sources, new CompilationCacheService(localCache), new CompilationParameterResolver(), MAPPER);
+        BuildingService local = new BuildingService(sources, new DiskCompilationCache(localCache), new CompilationParameterResolver(), MAPPER);
         TopologyQueryService topology = new TopologyQueryService(local, new FilterParser(16, 256, 1024, 16384, 256), MAPPER);
         NavigationApiService navigation = new NavigationApiService(local, MAPPER);
 
