@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  */
 @Component
 public class ProjectStorageValidator {
-    static final Pattern BUILDING_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,254}");
+    private static final Pattern BUILDING_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,254}");
     private static final Pattern DRIVE_OR_URI_PREFIX = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*:");
     private static final int MAX_NAME_CODE_POINTS = 255;
     private static final int MAX_PATH_BYTES = 512;
@@ -36,9 +36,13 @@ public class ProjectStorageValidator {
         files(files);
     }
 
+    public static boolean isValidBuildingId(String buildingId) {
+        return buildingId != null && BUILDING_ID.matcher(buildingId).matches();
+    }
+
     void buildingId(String buildingId) {
         if (buildingId == null) throw invalid("/buildingId", "Provide a building ID.");
-        if (!BUILDING_ID.matcher(buildingId).matches()) throw invalid("/buildingId",
+        if (!isValidBuildingId(buildingId)) throw invalid("/buildingId",
                 "Use 1 to 255 ASCII letters, digits, '.', '_' or '-', starting with a letter or digit.");
     }
 
