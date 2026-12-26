@@ -21,13 +21,23 @@ import java.util.function.Supplier;
 public final class DiskCompilationCache implements CompilationCache {
     private static final Logger LOG = LoggerFactory.getLogger(DiskCompilationCache.class);
     private final Path directory;
+    private final CompilationCacheMetrics metrics;
 
     public DiskCompilationCache() {
-        this(Path.of(System.getProperty("user.home"), ".toponavi-cache"));
+        this(new CompilationCacheMetrics());
+    }
+
+    DiskCompilationCache(CompilationCacheMetrics metrics) {
+        this(Path.of(System.getProperty("user.home"), ".toponavi-cache"), metrics);
     }
 
     public DiskCompilationCache(Path directory) {
+        this(directory, new CompilationCacheMetrics());
+    }
+
+    private DiskCompilationCache(Path directory, CompilationCacheMetrics metrics) {
         this.directory = directory;
+        this.metrics = metrics;
         try {
             Files.createDirectories(directory);
         } catch (IOException | SecurityException error) {
@@ -38,15 +48,20 @@ public final class DiskCompilationCache implements CompilationCache {
     @Override
     public CompilationResult getOrCompile(String buildingId, Map<String, String> files, Map<String, Object> params,
                                           Supplier<CompilationResult> compiler) {
+        if (metrics.reportDue(System.nanoTime())) metrics.reportDisk();
         return getOrCompile(CompilationCacheKey.of(buildingId, files, params), compiler);
     }
 
     CompilationResult getOrCompile(CompilationCacheKey key, Supplier<CompilationResult> compiler) {
-        return load(key).orElseGet(() -> {
-            CompilationResult result = compiler.get();
-            save(key, result);
-            return result;
-        });
+        var cached = load(key);
+        if (cached.isPresent()) {
+            metrics.diskHits.increment();
+            return cached.get();
+        }
+        metrics.diskMisses.increment();
+        CompilationResult result = compiler.get();
+        save(key, result);
+        return result;
     }
 
     private Optional<CompilationResult> load(CompilationCacheKey key) {
@@ -81,6 +96,7 @@ public final class DiskCompilationCache implements CompilationCache {
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             Files.writeString(directory.resolve(key.hash() + ".meta"), key.hash());
         } catch (IOException | RuntimeException error) {
+            metrics.diskWriteFailures.increment();
             LOG.warn("Could not write compilation cache entry {}", key.hash(), error);
         } finally {
             if (temporary != null) {

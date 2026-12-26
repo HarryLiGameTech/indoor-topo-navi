@@ -27,7 +27,8 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
 
     private final AsyncCache<String, CachedCompilation> cache;
     private final CompilationCacheProperties properties;
-    private final Supplier<DiskCompilationCache> disk = SingletonSupplier.of(DiskCompilationCache::new);
+    private final CompilationCacheMetrics metrics = new CompilationCacheMetrics();
+    private final Supplier<DiskCompilationCache> disk = SingletonSupplier.of(() -> new DiskCompilationCache(metrics));
     private final ThreadPoolExecutor compilers;
     private final long waitNanos;
     private final int maxEntryKiB;
@@ -42,6 +43,7 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
         maxEntryKiB = budgetKiB / 4;
         waitNanos = properties.waitTimeout().toNanos();
         cache = builder
+                .recordStats()
                 .maximumWeight(budgetKiB)
                 .weigher((String hash, CachedCompilation entry) -> entry.weightKiB())
                 .expireAfter(new CompilationCacheExpiry())
@@ -50,11 +52,17 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
         int threads = properties.compilerThreads();
         compilers = new ThreadPoolExecutor(threads, threads, 0, TimeUnit.MILLISECONDS,
                 new ArrayBlockingQueue<>(properties.queueCapacity()), new CustomizableThreadFactory("toponavi-compile-"));
+        LOG.info("Compilation cache mode=caffeine budgetKiB={} maxEntryKiB={} workers={} queueCapacity={} "
+                        + "idle={} commonIdle={} commonInstances={} persistentInstances={}",
+                budgetKiB, maxEntryKiB, threads, properties.queueCapacity(), properties.expireAfterAccess(),
+                properties.commonExpireAfterAccess(), properties.commonInstances().size(),
+                properties.commonInstances().stream().filter(CommonCompilationInstance::persistToDisk).count());
     }
 
     @Override
     public CompilationResult getOrCompile(String buildingId, Map<String, String> files, Map<String, Object> params,
                                           Supplier<CompilationResult> compiler) {
+        reportIfDue(System.nanoTime());
         var key = CompilationCacheKey.of(buildingId, files, params);
         CompletableFuture<CachedCompilation> future;
         try {
@@ -63,6 +71,7 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
                 return CompletableFuture.supplyAsync(() -> load(key, policy, compiler), compilers);
             });
         } catch (RejectedExecutionException error) {
+            metrics.rejections.increment();
             throw busy();
         }
         try {
@@ -71,8 +80,10 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
             if (entry.weightKiB() > maxEntryKiB) cache.asMap().remove(key.hash(), future);
             return entry.result();
         } catch (TimeoutException error) {
+            metrics.timeouts.increment();
             throw busy();
         } catch (InterruptedException error) {
+            metrics.interruptions.increment();
             Thread.currentThread().interrupt();
             throw busy();
         } catch (ExecutionException error) {
@@ -82,6 +93,10 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
             if (error.getCause() instanceof Error failure) throw failure;
             throw new IllegalStateException("Unexpected compiler failure", error.getCause());
         }
+    }
+
+    void reportIfDue(long now) {
+        if (metrics.reportDue(now)) metrics.report(cache.synchronous(), compilers);
     }
 
     private CachedCompilation load(CompilationCacheKey key, CompilationCacheProperties.InstancePolicy policy,
@@ -95,6 +110,7 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
             LOG.warn("Could not weigh compilation result, skipping admission", error);
         }
         // Exceed the entire budget so Caffeine also evicts this result if every waiter timed out.
+        metrics.admissionSkips.increment();
         return new CachedCompilation(result, Integer.MAX_VALUE, policy.idleNanos());
     }
 

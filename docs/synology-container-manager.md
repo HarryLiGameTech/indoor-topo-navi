@@ -192,10 +192,12 @@ importing, adding, or deleting buildings. Do not create an frp proxy for
   The API is plain HTTP, so the service token crosses the network
   unencrypted; prefer a private network or a TLS reverse proxy. Published
   Docker ports bypass host firewall rules such as `ufw`.
-- For [selective disk caching](../readme.md#common-compilation-instances), set
-  `TOPONAVI_COMPILATION_CACHE_MODE=caffeine` and supply the instance list in
-  Spring YAML, for example by mounting a file read-only at
-  `/app/config/application.yml` in `toponavi-web`.
+- Caffeine is the default. For [selective disk caching](../readme.md#common-compilation-instances),
+  supply the instance list in Spring YAML, for example by mounting a file
+  read-only at `/app/config/application.yml` in `toponavi-web`. To restore the
+  previous disk-only behavior, set `TOPONAVI_COMPILATION_CACHE_MODE=disk`
+  in `.env` and recreate the Web container. Check the startup log for
+  `Compilation cache mode=disk`.
 - The default Compose setup keeps disk cache files across restarts of the same
   container. To reuse them after container replacement, mount a dedicated
   directory at `/home/toponavi/.toponavi-cache` writable only by the Web

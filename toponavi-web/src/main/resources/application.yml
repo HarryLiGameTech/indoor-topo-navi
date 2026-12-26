@@ -27,7 +27,7 @@ spring:
 toponavi:
   compilation-cache:
     enabled: ${TOPONAVI_COMPILATION_CACHE_ENABLED:true}
-    mode: ${TOPONAVI_COMPILATION_CACHE_MODE:disk}
+    mode: ${TOPONAVI_COMPILATION_CACHE_MODE:caffeine}
 
 platform:
   security:
