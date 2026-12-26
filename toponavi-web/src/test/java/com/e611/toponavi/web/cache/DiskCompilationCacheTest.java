@@ -80,6 +80,17 @@ class DiskCompilationCacheTest {
     }
 
     @Test
+    void recompilesWhenAReadableObjectStreamContainsTheWrongType() throws Exception {
+        try (var output = new ObjectOutputStream(Files.newOutputStream(directory.resolve(HASH + ".ser")))) {
+            output.writeObject("unexpected object");
+        }
+        var compiled = TopoNaviService.compile(FILES, PARAMS);
+        var cache = new DiskCompilationCache(directory);
+        assertSame(compiled, cache.getOrCompile("hall", FILES, PARAMS, () -> compiled));
+        assertEquals(compiled.graphSequence(), readWithoutCompiling().graphSequence());
+    }
+
+    @Test
     void returnsTheCompiledResultEvenWhenTheCacheCannotBeWritten() throws Exception {
         var cache = new DiskCompilationCache(Files.createFile(directory.resolve("not-a-directory")));
         var compiled = TopoNaviService.compile(FILES, PARAMS);

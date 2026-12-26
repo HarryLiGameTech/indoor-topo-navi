@@ -1,13 +1,15 @@
 package com.e611.toponavi.web.cache;
 
 import com.e611.toponavi.web.project.ProjectStorageValidator;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 /** An exact policy match against the parameters already resolved for compilation. */
-record CommonCompilationInstance(String buildingId, Map<String, Object> userParams) {
+record CommonCompilationInstance(String buildingId, Map<String, Object> userParams,
+                                 @DefaultValue("false") boolean persistToDisk) {
     private static final Pattern PARAMETER_NAME = Pattern.compile("[a-zA-Z_][a-zA-Z0-9_]*");
 
     CommonCompilationInstance {

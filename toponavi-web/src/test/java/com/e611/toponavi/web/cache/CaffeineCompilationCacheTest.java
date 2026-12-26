@@ -162,7 +162,7 @@ class CaffeineCompilationCacheTest {
     void commonAndOrdinaryVariantsRenewAndExpireIndependently() {
         var now = new AtomicLong();
         var builder = Caffeine.newBuilder().ticker(now::get).executor(Runnable::run);
-        var properties = settings(Duration.ofSeconds(5), new CommonCompilationInstance("hall", Map.of("seconds", 3)));
+        var properties = settings(Duration.ofSeconds(5), new CommonCompilationInstance("hall", Map.of("seconds", 3), false));
         var store = new InMemoryProjectStore();
         store.put("hall", FILES);
         var mapper = new ObjectMapper();
@@ -188,7 +188,7 @@ class CaffeineCompilationCacheTest {
     void commonPolicyFollowsSourceChangesWithoutReusingTheOldGraph() {
         var now = new AtomicLong();
         var builder = Caffeine.newBuilder().ticker(now::get).executor(Runnable::run);
-        var properties = settings(Duration.ofSeconds(5), new CommonCompilationInstance("hall", PARAMS));
+        var properties = settings(Duration.ofSeconds(5), new CommonCompilationInstance("hall", PARAMS, false));
         var edited = new HashMap<>(FILES);
         edited.put("Lobby", FILES.get("Lobby").replace("cost = 2", "cost = 7"));
         try (var cache = new CaffeineCompilationCache(properties, builder)) {
@@ -210,8 +210,8 @@ class CaffeineCompilationCacheTest {
         var builder = Caffeine.newBuilder().executor(Runnable::run).evictionListener((key, value, cause) -> {
             if (cause == RemovalCause.SIZE) evictions.incrementAndGet();
         });
-        var properties = settings(Duration.ofSeconds(5), new CommonCompilationInstance("hall", PARAMS),
-                new CommonCompilationInstance("large", Map.of()));
+        var properties = settings(Duration.ofSeconds(5), new CommonCompilationInstance("hall", PARAMS, false),
+                new CommonCompilationInstance("large", Map.of(), false));
         try (var cache = new CaffeineCompilationCache(properties, builder)) {
             for (int i = 0; i < 4; i++) cache.getOrCompile("hall" + i, FILES, PARAMS, () -> GRAPH);
             // Four ordinary entries and five common snapshots share four slots. At least one common entry must go.
