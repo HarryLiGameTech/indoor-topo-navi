@@ -16,6 +16,7 @@ import org.springframework.util.unit.DataSize;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -54,9 +55,10 @@ class CaffeineCompilationCacheTest {
     private static final CompilationResult GRAPH = TopoNaviService.compile(FILES, PARAMS);
 
     // One worker, one queue slot, four minimum-size entries.
-    private static CompilationCacheProperties settings(Duration timeout) {
+    private static CompilationCacheProperties settings(Duration timeout, CommonCompilationInstance... commonInstances) {
         return new CompilationCacheProperties(true, CompilationCacheProperties.Mode.CAFFEINE,
-                DataSize.ofKilobytes(256), 0.125, Duration.ofMinutes(30), 1, 1, timeout);
+                DataSize.ofKilobytes(256), 0.125, Duration.ofMinutes(30), Duration.ofDays(7),
+                List.of(commonInstances), 1, 1, timeout);
     }
 
     private static CaffeineCompilationCache cache() {
@@ -157,14 +159,68 @@ class CaffeineCompilationCacheTest {
     }
 
     @Test
+    void commonAndOrdinaryVariantsRenewAndExpireIndependently() {
+        var now = new AtomicLong();
+        var builder = Caffeine.newBuilder().ticker(now::get).executor(Runnable::run);
+        var properties = settings(Duration.ofSeconds(5), new CommonCompilationInstance("hall", Map.of("seconds", 3)));
+        var store = new InMemoryProjectStore();
+        store.put("hall", FILES);
+        var mapper = new ObjectMapper();
+        var common = mapper.createObjectNode().put("seconds", 3);
+        var ordinary = mapper.createObjectNode().put("seconds", 4);
+        try (var cache = new CaffeineCompilationCache(properties, builder)) {
+            var service = new BuildingService(store, cache, new CompilationParameterResolver(), mapper);
+            var first = service.compile("hall", ordinary);
+            var frequent = service.compile("hall", common);
+            assertNotSame(first, frequent);
+            now.set(Duration.ofMinutes(30).toNanos());
+            assertNotSame(first, service.compile("hall", ordinary));
+            now.set(Duration.ofDays(6).toNanos());
+            assertSame(frequent, service.compile("hall", common));
+            now.set(Duration.ofDays(8).toNanos());
+            assertSame(frequent, service.compile("hall", common));
+            now.set(Duration.ofDays(15).toNanos());
+            assertNotSame(frequent, service.compile("hall", common));
+        }
+    }
+
+    @Test
+    void commonPolicyFollowsSourceChangesWithoutReusingTheOldGraph() {
+        var now = new AtomicLong();
+        var builder = Caffeine.newBuilder().ticker(now::get).executor(Runnable::run);
+        var properties = settings(Duration.ofSeconds(5), new CommonCompilationInstance("hall", PARAMS));
+        var edited = new HashMap<>(FILES);
+        edited.put("Lobby", FILES.get("Lobby").replace("cost = 2", "cost = 7"));
+        try (var cache = new CaffeineCompilationCache(properties, builder)) {
+            var original = cache.getOrCompile("hall", FILES, PARAMS, () -> GRAPH);
+            var revised = cache.getOrCompile("hall", edited, PARAMS, () -> TopoNaviService.compile(edited, PARAMS));
+            assertNotSame(original, revised);
+            now.set(Duration.ofDays(1).toNanos());
+            assertSame(revised, cache.getOrCompile("hall", edited, PARAMS, () -> fail("New snapshot expired early")));
+            now.set(Duration.ofDays(7).toNanos());
+            var reloaded = cache.getOrCompile("hall", FILES, PARAMS, () -> TopoNaviService.compile(FILES, PARAMS));
+            assertNotSame(original, reloaded);
+            assertSame(revised, cache.getOrCompile("hall", edited, PARAMS, () -> fail("Snapshots shared an expiry")));
+        }
+    }
+
+    @Test
     void capacityEvictsByWeightAndOversizedLoadsStillReturnButDoNotStay() {
         var evictions = new AtomicInteger();
         var builder = Caffeine.newBuilder().executor(Runnable::run).evictionListener((key, value, cause) -> {
             if (cause == RemovalCause.SIZE) evictions.incrementAndGet();
         });
-        try (var cache = new CaffeineCompilationCache(settings(Duration.ofSeconds(5)), builder)) {
-            for (int i = 0; i < 5; i++) cache.getOrCompile("hall" + i, FILES, PARAMS, () -> GRAPH);
-            await().atMost(Duration.ofSeconds(5)).until(() -> evictions.get() == 1);
+        var properties = settings(Duration.ofSeconds(5), new CommonCompilationInstance("hall", PARAMS),
+                new CommonCompilationInstance("large", Map.of()));
+        try (var cache = new CaffeineCompilationCache(properties, builder)) {
+            for (int i = 0; i < 4; i++) cache.getOrCompile("hall" + i, FILES, PARAMS, () -> GRAPH);
+            // Four ordinary entries and five common snapshots share four slots. At least one common entry must go.
+            for (int i = 0; i < 5; i++) {
+                var snapshot = new HashMap<>(FILES);
+                snapshot.put("Lobby", FILES.get("Lobby") + " ".repeat(i));
+                cache.getOrCompile("hall", snapshot, PARAMS, () -> GRAPH);
+            }
+            await().atMost(Duration.ofSeconds(5)).until(() -> evictions.get() == 5);
             var large = Map.of("configuration", "building-includes {}" + " ".repeat(6000));
             var loads = new AtomicInteger();
             for (int i = 0; i < 2; i++) {

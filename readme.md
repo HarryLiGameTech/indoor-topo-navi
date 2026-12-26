@@ -43,7 +43,9 @@ Spring properties under `toponavi.compilation-cache` control the in-memory mode.
 |---|---|---|
 | `maximum-weight` | `256MB` | 256 MiB in Spring DataSize units |
 | `maximum-heap-ratio` | `0.125` | Use the smaller of the configured weight and this fraction of the JVM maximum heap |
-| `expire-after-access` | `30m` | Idle time before expiry |
+| `expire-after-access` | `30m` | Idle time for ordinary instances |
+| `common-expire-after-access` | `7d` | Idle time for explicitly listed instances |
+| `common-instances` | `[]` | Exact building IDs and complete sets of typed root parameters |
 | `compiler-threads` | `2` | Concurrent compilations of different keys |
 | `queue-capacity` | `4` | Queued compilations awaiting a worker |
 | `wait-timeout` | `30s` | How long one request waits for a result |
@@ -51,6 +53,27 @@ Spring properties under `toponavi.compilation-cache` control the in-memory mode.
 The budget tracks estimated KiB, with a minimum of 64 KiB per entry. Estimates account for input bytes, graph and transport size, and guidance metadata. Results above a quarter of the budget are returned to current callers and then discarded. Allow additional heap for compilation, active requests and objects still in use after eviction.
 
 Concurrent requests for the same building, sources and parameters share a compilation. A full queue or a wait timeout returns HTTP 503 `COMPILATION_BUSY`. A timeout leaves the shared compilation running for other callers. Authoring validation retains its own concurrency limit.
+
+### Common compilation instances
+
+For example, a stored building with two card flags and an integer ID can keep its no-card and all-card variants for up to a week between accesses. Add the following to a Spring YAML profile and adapt it to the building's root declaration.
+
+```yaml
+toponavi:
+  compilation-cache:
+    mode: caffeine
+    common-instances:
+      - building-id: office
+        user-params: {haveStaffCard: false, haveManagementCard: false, id: 0}
+      - building-id: office
+        user-params: {haveStaffCard: true, haveManagementCard: true, id: 0}
+```
+
+Building IDs and parameter names are case-sensitive. The entire parameter map must match after request validation, in any order. Use YAML booleans for `Bool`, integers for `Int`, decimals such as `1.0` for `Float`, and quotes for strings such as `"false"`. Omitting `user-params` matches only a building with no root parameters. Duplicate instances and unknown cache settings fail startup. A valid entry that no longer matches the project's declarations has no effect.
+
+If two parameter names differ only in case or underscores, use Spring's quoted bracket syntax to keep their values distinct, e.g. `user-params: {"[id]": 1, "[ID]": 2, "[i_d]": 3}`.
+
+Each hit renews the entry's idle time. Changing the source creates a separate cache key with its own deadline. All instances load on demand and share the same weight budget, eviction policy and per-entry size limit. Listing an instance does not persist it across JVM restarts.
 
 ## Example maps
 

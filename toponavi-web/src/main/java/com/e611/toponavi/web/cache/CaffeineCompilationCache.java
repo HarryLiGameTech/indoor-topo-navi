@@ -22,9 +22,10 @@ import java.util.function.Supplier;
 final class CaffeineCompilationCache implements CompilationCache, AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(CaffeineCompilationCache.class);
 
-    private record CachedCompilation(CompilationResult result, int weightKiB) {}
+    record CachedCompilation(CompilationResult result, int weightKiB, long idleNanos) {}
 
     private final AsyncCache<String, CachedCompilation> cache;
+    private final CompilationCacheExpiry expiry;
     private final ThreadPoolExecutor compilers;
     private final long waitNanos;
     private final int maxEntryKiB;
@@ -37,10 +38,11 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
         int budgetKiB = properties.budgetKiB(Runtime.getRuntime().maxMemory());
         maxEntryKiB = budgetKiB / 4;
         waitNanos = properties.waitTimeout().toNanos();
+        expiry = new CompilationCacheExpiry(properties);
         cache = builder
                 .maximumWeight(budgetKiB)
                 .weigher((String hash, CachedCompilation entry) -> entry.weightKiB())
-                .expireAfterAccess(properties.expireAfterAccess())
+                .expireAfter(expiry)
                 .buildAsync();
         // Pending futures have no weight yet. Bound both active and queued source snapshots.
         int threads = properties.compilerThreads();
@@ -54,8 +56,10 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
         var key = CompilationCacheKey.of(buildingId, files, params);
         CompletableFuture<CachedCompilation> future;
         try {
-            future = cache.get(key.hash(), (hash, ignored) ->
-                    CompletableFuture.supplyAsync(() -> compile(compiler, key.inputBytes()), compilers));
+            future = cache.get(key.hash(), (hash, ignored) -> {
+                long idleNanos = expiry.idleNanosFor(buildingId, params);
+                return CompletableFuture.supplyAsync(() -> compile(compiler, key.inputBytes(), idleNanos), compilers);
+            });
         } catch (RejectedExecutionException error) {
             throw busy();
         }
@@ -78,16 +82,16 @@ final class CaffeineCompilationCache implements CompilationCache, AutoCloseable 
         }
     }
 
-    private CachedCompilation compile(Supplier<CompilationResult> compiler, long inputBytes) {
+    private CachedCompilation compile(Supplier<CompilationResult> compiler, long inputBytes, long idleNanos) {
         CompilationResult result = compiler.get();
         try {
             int weight = CompilationResultWeigher.estimateKiB(result, inputBytes);
-            if (weight <= maxEntryKiB) return new CachedCompilation(result, weight);
+            if (weight <= maxEntryKiB) return new CachedCompilation(result, weight, idleNanos);
         } catch (RuntimeException error) {
             LOG.warn("Could not weigh compilation result, skipping admission", error);
         }
         // Exceed the entire budget so Caffeine also evicts this result if every waiter timed out.
-        return new CachedCompilation(result, Integer.MAX_VALUE);
+        return new CachedCompilation(result, Integer.MAX_VALUE, idleNanos);
     }
 
     private static ApiException busy() {
