@@ -1,6 +1,7 @@
 package com.e611.toponavi.web.cache;
 
 import api.TopoNaviService;
+import com.e611.toponavi.web.cache.CompilationCacheProperties.InstancePolicy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -52,26 +53,29 @@ class CompilationCacheConfigurationTest {
                 common-instances:
                   - building-id: Hall.1
                     user-params: {haveCard: false, id: 0, cost: 1.0, label_A: "false"}
+                    persist-to-disk: true
                   - building-id: Hall.1
                     user-params: {haveCard: true, id: 0, cost: 1.0, label_A: "false"}
+                    persist-to-disk: false
                   - building-id: Lobby
                 """).run(context -> {
-            var expiry = new CompilationCacheExpiry(context.getBean(CompilationCacheProperties.class));
-            long common = Duration.ofDays(2).toNanos();
-            long ordinary = Duration.ofMinutes(30).toNanos();
+            var properties = context.getBean(CompilationCacheProperties.class);
+            var persistent = new InstancePolicy(Duration.ofDays(2).toNanos(), true);
+            var common = new InstancePolicy(Duration.ofDays(2).toNanos(), false);
+            var ordinary = new InstancePolicy(Duration.ofMinutes(30).toNanos(), false);
             var params = Map.<String, Object>of("id", 0L, "cost", 1.0, "label_A", "false", "haveCard", false);
-            assertEquals(common, expiry.idleNanosFor("Hall.1", params));
-            assertEquals(common, expiry.idleNanosFor("Hall.1", Map.of(
+            assertEquals(persistent, properties.policyFor("Hall.1", params));
+            assertEquals(common, properties.policyFor("Hall.1", Map.of(
                     "haveCard", true, "id", 0L, "cost", 1.0, "label_A", "false")));
-            assertEquals(common, expiry.idleNanosFor("Lobby", Map.of()));
-            assertEquals(ordinary, expiry.idleNanosFor("Lobby", params));
-            assertEquals(ordinary, expiry.idleNanosFor("hall.1", params));
-            assertEquals(ordinary, expiry.idleNanosFor("Hall.1", Map.of("haveCard", false)));
+            assertEquals(common, properties.policyFor("Lobby", Map.of()));
+            assertEquals(ordinary, properties.policyFor("Lobby", params));
+            assertEquals(ordinary, properties.policyFor("hall.1", params));
+            assertEquals(ordinary, properties.policyFor("Hall.1", Map.of("haveCard", false)));
             for (var mismatch : Map.<String, Object>of("id", 0.0, "cost", 1L, "haveCard", "false",
                     "label_A", false, "extra", 1L).entrySet()) {
                 var changed = new HashMap<>(params);
                 changed.put(mismatch.getKey(), mismatch.getValue());
-                assertEquals(ordinary, expiry.idleNanosFor("Hall.1", changed), mismatch.getKey());
+                assertEquals(ordinary, properties.policyFor("Hall.1", changed), mismatch.getKey());
             }
         });
     }
@@ -98,10 +102,98 @@ class CompilationCacheConfigurationTest {
                 "[{building-id: hall, user-params: {id: [1, 2]}}]",
                 "[{building-id: hall, user-params: {cost: .inf}}]",
                 "[{building-id: hall, user-params: {id: 9223372036854775808}}]",
+                "[{building-id: hall, persist-to-disk: sometimes}]",
+                "[{building-id: hall, persist-to-disk: true}, {building-id: hall, persist-to-disk: false}]",
                 "[{building-id: hall, user-params: {id: 1}}, {building-id: hall, user-params: {id: 1}}]")) {
             withCacheYaml("common-instances: " + instances)
                     .run(context -> assertNotNull(context.getStartupFailure(), instances));
         }
+    }
+
+    @Test
+    void onlySelectedVariantsSurviveACacheRestartAndSourceChangesStillMiss(@TempDir Path home) throws IOException {
+        var application = withCacheYaml("""
+                common-instances:
+                  - building-id: hall
+                    user-params: {seconds: 3}
+                    persist-to-disk: true
+                  - building-id: hall
+                    user-params: {seconds: 4}
+                """).withSystemProperties("user.home=" + home);
+        var directory = home.resolve(".toponavi-cache");
+        var files = Map.of("configuration", "building-includes {}", "root", "root Building(seconds: Int) {}");
+        var selected = Map.<String, Object>of("seconds", 3L);
+        var memoryOnly = List.of(Map.<String, Object>of("seconds", 4L), Map.<String, Object>of("seconds", 5L));
+        var hash = CompilationCacheKey.of("hall", files, selected).hash();
+        var initial = TopoNaviService.compile(files, selected);
+        application.run(context -> {
+            var cache = context.getBean(CompilationCache.class);
+            for (var params : memoryOnly) {
+                var graph = cache.getOrCompile("hall", files, params, () -> TopoNaviService.compile(files, params));
+                assertSame(graph, cache.getOrCompile("hall", files, params, () -> fail("Expected a memory hit")));
+            }
+            assertFalse(Files.exists(directory));
+            assertSame(initial, cache.getOrCompile("hall", files, selected, () -> initial));
+            assertEquals(hash, Files.readString(directory.resolve(hash + ".meta")));
+            assertTrue(Files.isRegularFile(directory.resolve(hash + ".ser")));
+        });
+
+        // Legacy disk mode may already have written files for variants now configured as memory-only.
+        var disk = new DiskCompilationCache(directory);
+        for (var params : memoryOnly)
+            disk.getOrCompile("hall", files, params, () -> TopoNaviService.compile(files, params));
+        application.run(context -> {
+            var cache = context.getBean(CompilationCache.class);
+            for (var params : memoryOnly) {
+                var fresh = TopoNaviService.compile(files, params);
+                assertSame(fresh, cache.getOrCompile("hall", files, params, () -> fresh));
+            }
+            var restored = cache.getOrCompile("hall", files, selected, () -> fail("Expected a disk hit"));
+            assertNotSame(initial, restored);
+            assertEquals(initial.graphSequence(), restored.graphSequence());
+            assertSame(restored, cache.getOrCompile("hall", files, selected, () -> fail("Expected a memory hit")));
+
+            var edited = new HashMap<>(files);
+            edited.put("root", files.get("root") + "\n");
+            var updated = TopoNaviService.compile(edited, selected);
+            assertSame(updated, cache.getOrCompile("hall", edited, selected, () -> updated));
+            disk.getOrCompile("hall", edited, selected, () -> fail("Expected the new v3 entry"));
+        });
+    }
+
+    @Test
+    void diskPersistenceDoesNotOverrideTheMemoryAdmissionLimit(@TempDir Path home) throws IOException {
+        withCacheYaml("""
+                maximum-weight: 256KB
+                common-instances:
+                  - building-id: hall
+                    persist-to-disk: true
+                """).withSystemProperties("user.home=" + home).run(context -> {
+            var cache = context.getBean(CompilationCache.class);
+            var files = Map.of("configuration", "building-includes {}" + " ".repeat(6000));
+            var initial = cache.getOrCompile("hall", files, Map.of(), () -> TopoNaviService.compile(files));
+            var restored = cache.getOrCompile("hall", files, Map.of(), () -> fail("Expected a disk hit"));
+            assertNotSame(initial, restored);
+            assertNotSame(restored, cache.getOrCompile("hall", files, Map.of(), () -> fail("Expected a disk hit")));
+        });
+    }
+
+    @Test
+    void failedDiskWritesStillAllowMemoryHitsAndCompilerErrorsCanBeRetried(@TempDir Path home) throws IOException {
+        Files.createFile(home.resolve(".toponavi-cache"));
+        withCacheYaml("""
+                common-instances:
+                  - building-id: hall
+                    persist-to-disk: true
+                """).withSystemProperties("user.home=" + home).run(context -> {
+            var cache = context.getBean(CompilationCache.class);
+            var files = Map.of("configuration", "building-includes {}");
+            var error = new IllegalArgumentException("invalid map");
+            assertSame(error, assertThrows(IllegalArgumentException.class, () ->
+                    cache.getOrCompile("hall", files, Map.of(), () -> { throw error; })));
+            var compiled = cache.getOrCompile("hall", files, Map.of(), () -> TopoNaviService.compile(files));
+            assertSame(compiled, cache.getOrCompile("hall", files, Map.of(), () -> fail("Expected a memory hit")));
+        });
     }
 
     @Test
@@ -129,9 +221,13 @@ class CompilationCacheConfigurationTest {
     }
 
     @Test
-    void disabledModeAlwaysInvokesTheCompilerAndNeverTouchesDisk(@TempDir Path home) {
-        runner.withSystemProperties("user.home=" + home)
-                .withPropertyValues("toponavi.compilation-cache.enabled=false").run(context -> {
+    void disabledModeAlwaysInvokesTheCompilerAndNeverTouchesDisk(@TempDir Path home) throws IOException {
+        withCacheYaml("""
+                enabled: false
+                common-instances:
+                  - building-id: hall
+                    persist-to-disk: true
+                """).withSystemProperties("user.home=" + home).run(context -> {
             var cache = context.getBean(CompilationCache.class);
             var calls = new AtomicInteger();
             var files = Map.of("configuration", "building-includes {}");

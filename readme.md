@@ -35,7 +35,7 @@ The web service additionally requires database and authentication configuration.
 
 ## Web compilation cache
 
-The Web service defaults to the existing `compilation-v3` disk cache. Set `TOPONAVI_COMPILATION_CACHE_MODE=caffeine` to opt into an in-memory cache per JVM. Set `TOPONAVI_COMPILATION_CACHE_ENABLED=false` to bypass either cache and compile each request directly. Caffeine starts empty and leaves existing disk entries untouched. Each request still reads and validates the current PostgreSQL snapshot and resolves typed parameters before lookup.
+The Web service defaults to `disk` mode, which uses the existing `compilation-v3` disk cache for every instance. Set `TOPONAVI_COMPILATION_CACHE_MODE=caffeine` to use a per-JVM memory cache with optional disk storage for selected instances. Set `TOPONAVI_COMPILATION_CACHE_ENABLED=false` to bypass both caches and compile each request directly. Each request still reads and validates the current PostgreSQL snapshot and resolves typed parameters before lookup.
 
 Spring properties under `toponavi.compilation-cache` control the in-memory mode.
 
@@ -46,6 +46,7 @@ Spring properties under `toponavi.compilation-cache` control the in-memory mode.
 | `expire-after-access` | `30m` | Idle time for ordinary instances |
 | `common-expire-after-access` | `7d` | Idle time for explicitly listed instances |
 | `common-instances` | `[]` | Exact building IDs and complete sets of typed root parameters |
+| `common-instances[].persist-to-disk` | `false` | Read and write the v3 disk cache for this instance on memory misses |
 | `compiler-threads` | `2` | Concurrent compilations of different keys |
 | `queue-capacity` | `4` | Queued compilations awaiting a worker |
 | `wait-timeout` | `30s` | How long one request waits for a result |
@@ -56,7 +57,7 @@ Concurrent requests for the same building, sources and parameters share a compil
 
 ### Common compilation instances
 
-For example, a stored building with two card flags and an integer ID can keep its no-card and all-card variants for up to a week between accesses. Add the following to a Spring YAML profile and adapt it to the building's root declaration.
+This example gives both the no-card and all-card variants a seven-day idle timeout. Only the no-card variant is saved to disk. Add the settings to a Spring YAML profile and adapt the parameters to the building's root declaration.
 
 ```yaml
 toponavi:
@@ -65,15 +66,23 @@ toponavi:
     common-instances:
       - building-id: office
         user-params: {haveStaffCard: false, haveManagementCard: false, id: 0}
+        persist-to-disk: true
       - building-id: office
         user-params: {haveStaffCard: true, haveManagementCard: true, id: 0}
+        persist-to-disk: false
 ```
 
 Building IDs and parameter names are case-sensitive. The entire parameter map must match after request validation, in any order. Use YAML booleans for `Bool`, integers for `Int`, decimals such as `1.0` for `Float`, and quotes for strings such as `"false"`. Omitting `user-params` matches only a building with no root parameters. Duplicate instances and unknown cache settings fail startup. A valid entry that no longer matches the project's declarations has no effect.
 
 If two parameter names differ only in case or underscores, use Spring's quoted bracket syntax to keep their values distinct, e.g. `user-params: {"[id]": 1, "[ID]": 2, "[i_d]": 3}`.
 
-Each hit renews the entry's idle time. Changing the source creates a separate cache key with its own deadline. All instances load on demand and share the same weight budget, eviction policy and per-entry size limit. Listing an instance does not persist it across JVM restarts.
+Each memory hit renews the idle time. All instances load on demand and share the same weight budget, eviction policy and per-entry size limit. An oversized result can still be saved to disk when selected.
+
+### Reuse across restarts
+
+In Caffeine mode, a memory hit skips disk I/O. On a miss with `persist-to-disk: true`, the shared load looks for the exact v3 entry under `${user.home}/.toponavi-cache`. If it is absent or unreadable, the worker compiles the current snapshot and saves the result before sharing it. A failed write still allows memory reuse. Omitting the flag or setting it to `false` skips both disk reads and writes, even when a file from an earlier deployment exists.
+
+Source changes produce new keys. The idle timeout and weight budget apply only to memory. Old disk files remain until removed, including when persistence is turned off. Keep this directory writable only by the service account. For container replacement, see the [deployment notes](docs/synology-container-manager.md#notes).
 
 ## Example maps
 

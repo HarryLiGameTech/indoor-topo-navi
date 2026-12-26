@@ -4,7 +4,10 @@ import compiler.CompilationResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.IOException;
+import java.io.InvalidObjectException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.nio.file.Files;
@@ -27,7 +30,7 @@ public final class DiskCompilationCache implements CompilationCache {
         this.directory = directory;
         try {
             Files.createDirectories(directory);
-        } catch (IOException error) {
+        } catch (IOException | SecurityException error) {
             LOG.warn("Could not create compilation cache directory {}", directory, error);
         }
     }
@@ -35,7 +38,10 @@ public final class DiskCompilationCache implements CompilationCache {
     @Override
     public CompilationResult getOrCompile(String buildingId, Map<String, String> files, Map<String, Object> params,
                                           Supplier<CompilationResult> compiler) {
-        var key = CompilationCacheKey.of(buildingId, files, params);
+        return getOrCompile(CompilationCacheKey.of(buildingId, files, params), compiler);
+    }
+
+    CompilationResult getOrCompile(CompilationCacheKey key, Supplier<CompilationResult> compiler) {
         return load(key).orElseGet(() -> {
             CompilationResult result = compiler.get();
             save(key, result);
@@ -45,18 +51,19 @@ public final class DiskCompilationCache implements CompilationCache {
 
     private Optional<CompilationResult> load(CompilationCacheKey key) {
         Path file = directory.resolve(key.hash() + ".ser");
-        if (!Files.exists(file)) return Optional.empty();
-
         Path meta = directory.resolve(key.hash() + ".meta");
         try {
+            if (!Files.exists(file)) return Optional.empty();
             if (Files.exists(meta) && !key.hash().equals(Files.readString(meta).trim())) {
                 Files.deleteIfExists(file);
                 return Optional.empty();
             }
-            try (var input = new ObjectInputStream(Files.newInputStream(file))) {
-                return Optional.of((CompilationResult) input.readObject());
+            try (var stream = new BufferedInputStream(Files.newInputStream(file));
+                 var input = new ObjectInputStream(stream)) {
+                if (input.readObject() instanceof CompilationResult result) return Optional.of(result);
+                throw new InvalidObjectException("Expected a CompilationResult");
             }
-        } catch (IOException | ClassNotFoundException error) {
+        } catch (IOException | ClassNotFoundException | RuntimeException error) {
             LOG.warn("Could not read compilation cache entry {}", key.hash(), error);
             return Optional.empty();
         }
@@ -66,19 +73,20 @@ public final class DiskCompilationCache implements CompilationCache {
         Path temporary = null;
         try {
             temporary = Files.createTempFile(directory, key.hash(), ".tmp");
-            try (var output = new ObjectOutputStream(Files.newOutputStream(temporary))) {
+            try (var stream = new BufferedOutputStream(Files.newOutputStream(temporary));
+                 var output = new ObjectOutputStream(stream)) {
                 output.writeObject(result);
             }
             Files.move(temporary, directory.resolve(key.hash() + ".ser"),
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             Files.writeString(directory.resolve(key.hash() + ".meta"), key.hash());
-        } catch (IOException error) {
+        } catch (IOException | RuntimeException error) {
             LOG.warn("Could not write compilation cache entry {}", key.hash(), error);
         } finally {
             if (temporary != null) {
                 try {
                     Files.deleteIfExists(temporary);
-                } catch (IOException error) {
+                } catch (IOException | SecurityException error) {
                     LOG.warn("Could not remove temporary compilation file {}", temporary, error);
                 }
             }
