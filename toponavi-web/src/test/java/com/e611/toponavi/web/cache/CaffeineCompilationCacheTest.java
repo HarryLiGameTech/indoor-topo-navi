@@ -12,6 +12,9 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.RemovalCause;
 import compiler.CompilationResult;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.util.unit.DataSize;
 
 import java.time.Duration;
@@ -243,12 +246,15 @@ class CaffeineCompilationCacheTest {
     }
 
     @Test
-    void aTimedOutWaiterDoesNotCancelTheSharedLoad() {
+    @ExtendWith(OutputCaptureExtension.class)
+    void aTimedOutWaiterDoesNotCancelTheSharedLoad(CapturedOutput output) {
         var release = new CountDownLatch(1);
         try (var cache = new CaffeineCompilationCache(settings(Duration.ofMillis(300)))) {
             var timeout = assertThrows(ApiException.class, () ->
                     cache.getOrCompile("hall", FILES, PARAMS, () -> blocked(release)));
             assertEquals(503, timeout.status());
+            cache.reportIfDue(System.nanoTime() + TimeUnit.MINUTES.toNanos(1));
+            assertTrue(output.getAll().contains("rejections=0 timeouts=1"));
             release.countDown();
             assertSame(GRAPH, cache.getOrCompile("hall", FILES, PARAMS, () -> fail("Load was cancelled")));
         } finally {
@@ -257,7 +263,8 @@ class CaffeineCompilationCacheTest {
     }
 
     @Test
-    void saturationRejectsOnlyTheExtraKeyAndAllowsRetry() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void saturationRejectsOnlyTheExtraKeyAndAllowsRetry(CapturedOutput output) throws Exception {
         var started = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var callers = Executors.newFixedThreadPool(3);
@@ -275,6 +282,8 @@ class CaffeineCompilationCacheTest {
             assertNotNull(rejected);
             var error = assertThrows(ExecutionException.class, rejected::get);
             assertEquals(503, assertInstanceOf(ApiException.class, error.getCause()).status());
+            cache.reportIfDue(System.nanoTime() + TimeUnit.MINUTES.toNanos(1));
+            assertTrue(output.getAll().contains("active=1 queued=1 rejections=1 timeouts=0"));
             release.countDown();
             assertSame(GRAPH, first.get(5, TimeUnit.SECONDS));
             assertSame(GRAPH, pending.poll(5, TimeUnit.SECONDS).get());

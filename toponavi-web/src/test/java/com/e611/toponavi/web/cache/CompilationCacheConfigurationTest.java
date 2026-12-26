@@ -3,9 +3,13 @@ package com.e611.toponavi.web.cache;
 import api.TopoNaviService;
 import com.e611.toponavi.web.cache.CompilationCacheProperties.InstancePolicy;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.io.ByteArrayResource;
 
 import java.io.IOException;
@@ -26,10 +30,10 @@ class CompilationCacheConfigurationTest {
             .withUserConfiguration(CompilationCacheConfiguration.class);
 
     @Test
-    void defaultsToDiskAndCapsTheMemoryBudgetAtOneEighthOfTheHeapOr256MiB(@TempDir Path home) {
+    void defaultsToCaffeineAndCapsTheMemoryBudgetAtOneEighthOfTheHeapOr256MiB(@TempDir Path home) {
         runner.withSystemProperties("user.home=" + home).run(context -> {
-            assertInstanceOf(DiskCompilationCache.class, context.getBean(CompilationCache.class));
-            assertTrue(Files.isDirectory(home.resolve(".toponavi-cache")));
+            assertInstanceOf(CaffeineCompilationCache.class, context.getBean(CompilationCache.class));
+            assertFalse(Files.exists(home.resolve(".toponavi-cache")));
             var properties = context.getBean(CompilationCacheProperties.class);
             assertEquals(64 * 1024, properties.budgetKiB(512L << 20));
             assertEquals(256 * 1024, properties.budgetKiB(4L << 30));
@@ -39,8 +43,29 @@ class CompilationCacheConfigurationTest {
         });
     }
 
+    @Test
+    void applicationYamlSupportsDiskRollbackAndDisablingBothCaches(@TempDir Path home) {
+        var application = runner.withInitializer(new ConfigDataApplicationContextInitializer())
+                .withSystemProperties("user.home=" + home);
+        var files = Map.of("configuration", "building-includes {}");
+        application.run(context ->
+                assertInstanceOf(CaffeineCompilationCache.class, context.getBean(CompilationCache.class)));
+        var rollback = application.withPropertyValues("TOPONAVI_COMPILATION_CACHE_MODE=disk");
+        rollback.withPropertyValues("TOPONAVI_COMPILATION_CACHE_ENABLED=false").run(context -> {
+            var cache = context.getBean(CompilationCache.class);
+            var first = cache.getOrCompile("hall", files, Map.of(), () -> TopoNaviService.compile(files));
+            assertNotSame(first, cache.getOrCompile("hall", files, Map.of(), () -> TopoNaviService.compile(files)));
+            assertFalse(Files.exists(home.resolve(".toponavi-cache")));
+        });
+        rollback.run(context -> {
+            var disk = assertInstanceOf(DiskCompilationCache.class, context.getBean(CompilationCache.class));
+            disk.getOrCompile("hall", files, Map.of(), () -> TopoNaviService.compile(files));
+            disk.getOrCompile("hall", files, Map.of(), () -> fail("Expected a v3 disk hit"));
+        });
+    }
+
     private ApplicationContextRunner withCacheYaml(String settings) throws IOException {
-        String yaml = "toponavi.compilation-cache:\n  mode: caffeine\n" + settings.indent(2);
+        String yaml = "toponavi.compilation-cache:\n" + settings.indent(2);
         var resource = new ByteArrayResource(yaml.getBytes(StandardCharsets.UTF_8));
         var source = new YamlPropertySourceLoader().load("cache", resource).get(0);
         return runner.withInitializer(context -> context.getEnvironment().getPropertySources().addFirst(source));
@@ -111,6 +136,39 @@ class CompilationCacheConfigurationTest {
     }
 
     @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void reportsAggregateMemoryAndDiskActivityAtMostOnceAMinute(@TempDir Path home, CapturedOutput output)
+            throws IOException {
+        withCacheYaml("""
+                common-instances:
+                  - building-id: private-building
+                    persist-to-disk: true
+                """).withSystemProperties("user.home=" + home).run(context -> {
+            var cache = assertInstanceOf(CaffeineCompilationCache.class, context.getBean(CompilationCache.class));
+            var disk = new DiskCompilationCache(home.resolve(".toponavi-cache"));
+            var first = Map.of("configuration", "building-includes {}");
+            var edited = Map.of("configuration", "building-includes {}\n");
+            disk.getOrCompile("private-building", first, Map.of(), () -> TopoNaviService.compile(first));
+            cache.getOrCompile("private-building", first, Map.of(), () -> fail("Expected a disk hit"));
+            cache.getOrCompile("private-building", first, Map.of(), () -> fail("Expected a memory hit"));
+            cache.getOrCompile("private-building", edited, Map.of(), () -> TopoNaviService.compile(edited));
+
+            long now = System.nanoTime() + Duration.ofMinutes(1).toNanos();
+            cache.reportIfDue(now);
+            cache.reportIfDue(now + Duration.ofSeconds(59).toNanos());
+            cache.reportIfDue(now + Duration.ofMinutes(1).toNanos());
+            var reports = output.getAll().lines().filter(line -> line.contains("mode=caffeine hits=")).toList();
+            assertEquals(2, reports.size());
+            for (var report : reports) {
+                assertTrue(report.contains("hits=1 misses=2"));
+                assertTrue(report.contains("weightedKiB="));
+                assertTrue(report.contains("diskHits=1 diskMisses=1 diskWriteFailures=0"));
+                assertFalse(report.contains("private-building"));
+            }
+        });
+    }
+
+    @Test
     void onlySelectedVariantsSurviveACacheRestartAndSourceChangesStillMiss(@TempDir Path home) throws IOException {
         var application = withCacheYaml("""
                 common-instances:
@@ -162,45 +220,51 @@ class CompilationCacheConfigurationTest {
     }
 
     @Test
-    void diskPersistenceDoesNotOverrideTheMemoryAdmissionLimit(@TempDir Path home) throws IOException {
+    @ExtendWith(OutputCaptureExtension.class)
+    void diskPersistenceDoesNotOverrideTheMemoryAdmissionLimit(@TempDir Path home, CapturedOutput output) throws IOException {
         withCacheYaml("""
                 maximum-weight: 256KB
                 common-instances:
                   - building-id: hall
                     persist-to-disk: true
                 """).withSystemProperties("user.home=" + home).run(context -> {
-            var cache = context.getBean(CompilationCache.class);
+            var cache = assertInstanceOf(CaffeineCompilationCache.class, context.getBean(CompilationCache.class));
             var files = Map.of("configuration", "building-includes {}" + " ".repeat(6000));
             var initial = cache.getOrCompile("hall", files, Map.of(), () -> TopoNaviService.compile(files));
             var restored = cache.getOrCompile("hall", files, Map.of(), () -> fail("Expected a disk hit"));
             assertNotSame(initial, restored);
             assertNotSame(restored, cache.getOrCompile("hall", files, Map.of(), () -> fail("Expected a disk hit")));
+            cache.reportIfDue(System.nanoTime() + Duration.ofMinutes(1).toNanos());
+            assertTrue(output.getAll().contains("admissionSkips=3 diskHits=2 diskMisses=1"));
         });
     }
 
     @Test
-    void failedDiskWritesStillAllowMemoryHitsAndCompilerErrorsCanBeRetried(@TempDir Path home) throws IOException {
+    @ExtendWith(OutputCaptureExtension.class)
+    void failedDiskWritesStillAllowMemoryHitsAndCompilerErrorsCanBeRetried(@TempDir Path home, CapturedOutput output)
+            throws IOException {
         Files.createFile(home.resolve(".toponavi-cache"));
         withCacheYaml("""
                 common-instances:
                   - building-id: hall
                     persist-to-disk: true
                 """).withSystemProperties("user.home=" + home).run(context -> {
-            var cache = context.getBean(CompilationCache.class);
+            var cache = assertInstanceOf(CaffeineCompilationCache.class, context.getBean(CompilationCache.class));
             var files = Map.of("configuration", "building-includes {}");
             var error = new IllegalArgumentException("invalid map");
             assertSame(error, assertThrows(IllegalArgumentException.class, () ->
                     cache.getOrCompile("hall", files, Map.of(), () -> { throw error; })));
             var compiled = cache.getOrCompile("hall", files, Map.of(), () -> TopoNaviService.compile(files));
             assertSame(compiled, cache.getOrCompile("hall", files, Map.of(), () -> fail("Expected a memory hit")));
+            cache.reportIfDue(System.nanoTime() + Duration.ofMinutes(1).toNanos());
+            assertTrue(output.getAll().contains("diskHits=0 diskMisses=2 diskWriteFailures=1"));
         });
     }
 
     @Test
-    void optInUsesOneMemoryCacheAndClosesItsWorkerWithTheContext(@TempDir Path home) throws Exception {
+    void defaultCacheReusesResultsAndClosesItsWorkerWithTheContext(@TempDir Path home) throws Exception {
         var thread = new AtomicReference<Thread>();
         runner.withSystemProperties("user.home=" + home).withPropertyValues(
-                "toponavi.compilation-cache.mode=caffeine",
                 "toponavi.compilation-cache.maximum-weight=8MB",
                 "toponavi.compilation-cache.expire-after-access=5m").run(context -> {
             var properties = context.getBean(CompilationCacheProperties.class);

@@ -46,8 +46,7 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"platform.projects.lock-timeout-ms=1000", "spring.datasource.hikari.maximum-pool-size=6",
-                "toponavi.compilation-cache.enabled=true", "toponavi.compilation-cache.mode=caffeine"})
+        properties = {"platform.projects.lock-timeout-ms=1000", "spring.datasource.hikari.maximum-pool-size=6"})
 class ProjectStoreIntegrationTest {
     private static final PostgreSQLContainer<?> POSTGRES = PostgresIntegrationSupport.shared();
     private static final ObjectMapper MAPPER = new ObjectMapper();

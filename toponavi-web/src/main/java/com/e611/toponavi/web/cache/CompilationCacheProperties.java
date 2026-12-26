@@ -11,7 +11,7 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "toponavi.compilation-cache", ignoreUnknownFields = false)
 record CompilationCacheProperties(
         @DefaultValue("true") boolean enabled,
-        @DefaultValue("disk") Mode mode,
+        @DefaultValue("caffeine") Mode mode,
         @DefaultValue("256MB") DataSize maximumWeight,
         @DefaultValue("0.125") double maximumHeapRatio,
         @DefaultValue("30m") Duration expireAfterAccess,

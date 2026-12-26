@@ -35,7 +35,15 @@ The web service additionally requires database and authentication configuration.
 
 ## Web compilation cache
 
-The Web service defaults to `disk` mode, which uses the existing `compilation-v3` disk cache for every instance. Set `TOPONAVI_COMPILATION_CACHE_MODE=caffeine` to use a per-JVM memory cache with optional disk storage for selected instances. Set `TOPONAVI_COMPILATION_CACHE_ENABLED=false` to bypass both caches and compile each request directly. Each request still reads and validates the current PostgreSQL snapshot and resolves typed parameters before lookup.
+The Web service now defaults to a per-JVM Caffeine cache. Identical requests reuse a compiled graph in memory. Each request still reads and validates the current PostgreSQL snapshot and resolves typed parameters before lookup. The [HTTP benchmark](docs/compilation-cache-benchmark.md) compares end-to-end route latency across modes.
+
+| Deployment setting | Behavior |
+|---|---|
+| No overrides, or `TOPONAVI_COMPILATION_CACHE_MODE=caffeine` | Start with empty memory. Only [explicitly selected instances](#common-compilation-instances) use disk. |
+| `TOPONAVI_COMPILATION_CACHE_MODE=disk` | Restore the previous disk-only path for every instance using the existing `compilation-v3` files. |
+| `TOPONAVI_COMPILATION_CACHE_ENABLED=false` | Bypass both caches and compile each request directly, regardless of mode. |
+
+Restart the Web service after changing its environment. With Compose, recreate `toponavi-web` to pick up changes to `.env`. Existing disk files remain compatible. The default configuration leaves them untouched.
 
 Spring properties under `toponavi.compilation-cache` control the in-memory mode.
 
@@ -55,6 +63,15 @@ The budget tracks estimated KiB, with a minimum of 64 KiB per entry. Estimates a
 
 Concurrent requests for the same building, sources and parameters share a compilation. A full queue or a wait timeout returns HTTP 503 `COMPILATION_BUSY`. A timeout leaves the shared compilation running for other callers. Authoring validation retains its own concurrency limit.
 
+### Monitoring
+
+The startup log reports the selected mode and, for Caffeine, the effective budget, per-entry limit, worker count, queue capacity and expiry settings. With INFO logging enabled, the first lookup after each minute of elapsed time emits a summary under `CompilationCacheMetrics`. Idle services emit no periodic logs. Counts accumulate within one JVM. Compare successive reports to see changes.
+
+- `hits` includes callers joining an in-flight load. A memory miss can still increment `diskHits`. `loadSuccesses`, `loadFailures` and `avgLoadMicros` cover shared loads, including queueing and optional disk I/O. Measure HTTP latency separately.
+- `entries` and `weightedKiB` are estimates. Compare `weightedKiB` with `budgetKiB` and watch `evictions` and `admissionSkips` for churn or results too large to retain.
+- `active` and `queued` are current worker and queue counts. Increasing `rejections`, `timeouts` or `interruptions` correspond to `COMPILATION_BUSY` responses.
+- `diskHits`, `diskMisses` and `diskWriteFailures` also appear in disk-only mode. An unreadable entry counts as a miss.
+
 ### Common compilation instances
 
 This example gives both the no-card and all-card variants a seven-day idle timeout. Only the no-card variant is saved to disk. Add the settings to a Spring YAML profile and adapt the parameters to the building's root declaration.
@@ -62,7 +79,6 @@ This example gives both the no-card and all-card variants a seven-day idle timeo
 ```yaml
 toponavi:
   compilation-cache:
-    mode: caffeine
     common-instances:
       - building-id: office
         user-params: {haveStaffCard: false, haveManagementCard: false, id: 0}
