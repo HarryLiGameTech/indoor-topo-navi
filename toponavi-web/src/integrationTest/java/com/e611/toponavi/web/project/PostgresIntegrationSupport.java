@@ -1,6 +1,6 @@
 package com.e611.toponavi.web.project;
 
-import com.e611.toponavi.web.cache.CompilationCacheService;
+import com.e611.toponavi.web.cache.DiskCompilationCache;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -69,9 +69,9 @@ public final class PostgresIntegrationSupport {
     public static class IsolatedCache {
         @Bean
         @Primary
-        public CompilationCacheService isolatedCompilationCache() {
+        public DiskCompilationCache isolatedCompilationCache() {
             try {
-                return new CompilationCacheService(Files.createTempDirectory("toponavi-it-cache"));
+                return new DiskCompilationCache(Files.createTempDirectory("toponavi-it-cache"));
             } catch (IOException error) {
                 throw new UncheckedIOException(error);
             }

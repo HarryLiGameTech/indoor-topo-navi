@@ -39,7 +39,7 @@ No new source grammar, route algorithm, editor state format, publication workflo
 | [`BuildingService`](../../toponavi-web/src/main/java/com/e611/toponavi/web/service/BuildingService.java) | Scans `platform.examples-path`; reads source files; resolves parameters; compiles and caches | Use the project store for catalog and source snapshots; delegate parameter resolution |
 | [`TopoController`](../../toponavi-web/src/main/java/com/e611/toponavi/web/controller/TopoController.java) | Exposes existing building and computation routes | Preserve routes, request rules, response structures, and health behavior |
 | [`AuthoringApiService`](../../toponavi-web/src/main/java/com/e611/toponavi/web/service/AuthoringApiService.java) | Validates request-supplied files; depends on `BuildingService` for parameters | Keep the endpoint; use a storage-independent parameter resolver |
-| [`CompilationCacheService`](../../toponavi-web/src/main/java/com/e611/toponavi/web/cache/CompilationCacheService.java) | Hashes building ID, file paths/contents, and typed parameters | Retain content-based cache identity; consume the same snapshot used for compilation |
+| [`CompilationCache`](../../toponavi-web/src/main/java/com/e611/toponavi/web/cache/CompilationCache.java) | [`CompilationCacheKey`](../../toponavi-web/src/main/java/com/e611/toponavi/web/cache/CompilationCacheKey.java) hashes building ID, file paths/contents, and typed parameters | Use the same source snapshot for cache identity and compilation |
 | `map/`, `github/`, legacy entities/repositories | GitHub-backed editor-map CRUD, users, permissions, and versions | Remove runtime code and legacy routes |
 | `auth/` | GitHub OAuth, platform JWTs, account lookup, access policy, CORS | Replace authentication; retain explicit anonymous access and CORS policy |
 | [`ApiErrors`](../../toponavi-web/src/main/java/com/e611/toponavi/web/api/ApiErrors.java) | Advice is scoped to the `controller` package | Place new `ProjectController` in that package and reuse the common error envelope |
@@ -61,7 +61,7 @@ flowchart TD
     Building --> Store
     Store --> PG[(PostgreSQL)]
     Building --> Params[CompilationParameterResolver]
-    Building --> Cache[CompilationCacheService]
+    Building --> Cache[CompilationCache]
     Building --> Engine[TopoNaviService / compiler / core]
     Existing --> Validate[AuthoringApiService]
     Validate --> Params
