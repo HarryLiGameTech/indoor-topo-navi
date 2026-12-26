@@ -28,6 +28,13 @@ class CompilationCacheKeyTest {
     }
 
     @Test
+    void countsOnlySourceContentsAndResolvedValuesInUtf8() {
+        var key = CompilationCacheKey.of("building", Map.of("Lobby", "入口", "root", "a"),
+                Map.of("limit", 50L, "clear", true, "zone", "南"));
+        assertEquals(6 + 1 + 2 + 4 + 3, key.inputBytes());
+    }
+
+    @Test
     void distinguishesBuildingFileBoundariesAndTypedParameters() {
         var files = Map.of("a", "bc");
         var params = Map.<String, Object>of("limit", 5L);

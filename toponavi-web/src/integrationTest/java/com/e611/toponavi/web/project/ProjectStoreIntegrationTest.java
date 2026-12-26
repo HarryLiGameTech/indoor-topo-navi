@@ -18,7 +18,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -47,8 +46,8 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"platform.projects.lock-timeout-ms=1000", "spring.datasource.hikari.maximum-pool-size=6"})
-@Import(PostgresIntegrationSupport.IsolatedCache.class)
+        properties = {"platform.projects.lock-timeout-ms=1000", "spring.datasource.hikari.maximum-pool-size=6",
+                "toponavi.compilation-cache.enabled=true", "toponavi.compilation-cache.mode=caffeine"})
 class ProjectStoreIntegrationTest {
     private static final PostgreSQLContainer<?> POSTGRES = PostgresIntegrationSupport.shared();
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -413,9 +412,12 @@ class ProjectStoreIntegrationTest {
         ObjectNode denied = MAPPER.createObjectNode();
         denied.putObject("userParams").put("allowed", false);
         assertEquals(1, http.post("/api/v1/buildings/Cached/edges/query", allowed).body().path("edges").size());
+        var buildings = context.getBean(BuildingService.class);
+        var original = buildings.compile("Cached", allowed.get("userParams"));
         // A different compilation context is isolated from the cached result for the first one.
         assertEquals(0, http.post("/api/v1/buildings/Cached/edges/query", denied).body().path("edges").size());
         assertEquals(1, http.post("/api/v1/buildings/Cached/edges/query", allowed).body().path("edges").size());
+        assertSame(original, buildings.compile("Cached", allowed.get("userParams")));
 
         sources.put("Lobby", sources.get("Lobby").replace(" topo-node desk\n", " topo-node desk\n topo-node exit\n"));
         assertEquals(200, http.put("/api/v1/projects/" + id, replacement("Cached", sources)).status());

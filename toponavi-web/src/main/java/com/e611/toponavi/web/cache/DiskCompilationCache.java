@@ -3,7 +3,6 @@ package com.e611.toponavi.web.cache;
 import compiler.CompilationResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;
@@ -16,7 +15,6 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /** Best-effort storage of serialized compilation results and their optional hash sidecars. */
-@Service
 public final class DiskCompilationCache implements CompilationCache {
     private static final Logger LOG = LoggerFactory.getLogger(DiskCompilationCache.class);
     private final Path directory;

@@ -455,6 +455,7 @@ API errors use this envelope; `details` varies by code:
 | 409 | `BUILDING_ID_CONFLICT` | Choose another building ID or replace the existing project |
 | 413 | `PROJECT_TOO_LARGE` | Reduce the project or ask the operator about limits |
 | 422 | `NO_ROUTE_FOUND`, `AMBIGUOUS_NODE_ID`, `UNSUPPORTED_TRAVERSAL_PREFERENCE`, `INVALID_TOPOSCRIPT` | Handle the specific outcome; offer candidate IDs for ambiguity or display authoring diagnostics |
+| 503 | `COMPILATION_BUSY` | The in-memory compilation queue is full or the request could not finish waiting. Retry with backoff. |
 | 503 | `AUTHORING_BUSY`, `BUILDING_CATALOG_UNAVAILABLE`, `BUILDING_UNAVAILABLE`, `PROJECT_STORE_UNAVAILABLE`, `TRAVERSAL_PREFERENCE_SEARCH_LIMIT` | Capacity, storage, or a bounded search prevented completion; repeated identical searches may hit the same bound |
 | 500 | `INVALID_BUILDING`, `UNSERIALIZABLE_TRANSPORT_PARAM`, `UNSERIALIZABLE_METADATA`, `INTERNAL_ERROR` | Report the code to the deployment operator. `INVALID_BUILDING` means the stored sources of a listed building do not currently compile |
 

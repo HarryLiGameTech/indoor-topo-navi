@@ -33,6 +33,25 @@ The [manual cache and route testers](toponavi-dsl/src/developer/README.md) have 
 
 The web service additionally requires database and authentication configuration. See [application.yml](toponavi-web/src/main/resources/application.yml) and [.env.example](.env.example) for its settings.
 
+## Web compilation cache
+
+The Web service defaults to the existing `compilation-v3` disk cache. Set `TOPONAVI_COMPILATION_CACHE_MODE=caffeine` to opt into an in-memory cache per JVM. Set `TOPONAVI_COMPILATION_CACHE_ENABLED=false` to bypass either cache and compile each request directly. Caffeine starts empty and leaves existing disk entries untouched. Each request still reads and validates the current PostgreSQL snapshot and resolves typed parameters before lookup.
+
+Spring properties under `toponavi.compilation-cache` control the in-memory mode.
+
+| Property | Default | Meaning |
+|---|---|---|
+| `maximum-weight` | `256MB` | 256 MiB in Spring DataSize units |
+| `maximum-heap-ratio` | `0.125` | Use the smaller of the configured weight and this fraction of the JVM maximum heap |
+| `expire-after-access` | `30m` | Idle time before expiry |
+| `compiler-threads` | `2` | Concurrent compilations of different keys |
+| `queue-capacity` | `4` | Queued compilations awaiting a worker |
+| `wait-timeout` | `30s` | How long one request waits for a result |
+
+The budget tracks estimated KiB, with a minimum of 64 KiB per entry. Estimates account for input bytes, graph and transport size, and guidance metadata. Results above a quarter of the budget are returned to current callers and then discarded. Allow additional heap for compilation, active requests and objects still in use after eviction.
+
+Concurrent requests for the same building, sources and parameters share a compilation. A full queue or a wait timeout returns HTTP 503 `COMPILATION_BUSY`. A timeout leaves the shared compilation running for other callers. Authoring validation retains its own concurrency limit.
+
 ## Example maps
 
 The [examples](examples/) directory contains four datasets. Their root declarations specify these compilation inputs:
