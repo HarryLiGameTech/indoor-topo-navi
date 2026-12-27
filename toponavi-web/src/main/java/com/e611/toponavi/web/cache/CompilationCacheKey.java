@@ -7,10 +7,10 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
 
-/** The v3 digest identifies the snapshot. Count the input bytes while hashing to avoid encoding them again. */
+/** The v4 digest identifies the snapshot. Count the input bytes while hashing to avoid encoding them again. */
 record CompilationCacheKey(String hash, long inputBytes) {
-    // Change when the serialized CompilationResult or a nested type changes shape.
-    private static final String CACHE_FORMAT = "compilation-v3";
+    // Bump when the serialized result shape or compilation semantics change.
+    private static final String CACHE_FORMAT = "compilation-v4";
 
     static CompilationCacheKey of(String buildingId, Map<String, String> files, Map<String, Object> params) {
         MessageDigest digest;
@@ -37,7 +37,7 @@ record CompilationCacheKey(String hash, long inputBytes) {
         return new CompilationCacheKey(HexFormat.of().formatHex(digest.digest()), inputBytes);
     }
 
-    // v3 prefixes each UTF-8 byte sequence with a four-byte big-endian length.
+    // v4 prefixes each UTF-8 byte sequence with a four-byte big-endian length.
     private static int part(MessageDigest digest, String value) {
         byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());

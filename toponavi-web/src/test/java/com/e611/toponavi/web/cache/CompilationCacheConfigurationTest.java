@@ -60,7 +60,7 @@ class CompilationCacheConfigurationTest {
         rollback.run(context -> {
             var disk = assertInstanceOf(DiskCompilationCache.class, context.getBean(CompilationCache.class));
             disk.getOrCompile("hall", files, Map.of(), () -> TopoNaviService.compile(files));
-            disk.getOrCompile("hall", files, Map.of(), () -> fail("Expected a v3 disk hit"));
+            disk.getOrCompile("hall", files, Map.of(), () -> fail("Expected a v4 disk hit"));
         });
     }
 
@@ -215,7 +215,7 @@ class CompilationCacheConfigurationTest {
             edited.put("root", files.get("root") + "\n");
             var updated = TopoNaviService.compile(edited, selected);
             assertSame(updated, cache.getOrCompile("hall", edited, selected, () -> updated));
-            disk.getOrCompile("hall", edited, selected, () -> fail("Expected the new v3 entry"));
+            disk.getOrCompile("hall", edited, selected, () -> fail("Expected the new v4 entry"));
         });
     }
 

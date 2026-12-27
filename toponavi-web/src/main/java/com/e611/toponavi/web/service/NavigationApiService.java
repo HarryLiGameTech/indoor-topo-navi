@@ -56,6 +56,8 @@ public class NavigationApiService {
             ObjectNode response = mapper.createObjectNode().put("status", "success")
                     .put("path", plan.prettyPrint()).put("totalCostSeconds", plan.totalCost()).put("routingMode", mode);
             response.set("steps", mapper.valueToTree(plan.toStructuredSteps()));
+            var warnings = TopoNaviService.routeWarnings(result, plan);
+            if (!warnings.isEmpty()) response.set("warnings", mapper.valueToTree(warnings));
             response.set("deprecations", mapper.valueToTree(RouteResponseDeprecationSpec.activeDeprecations()));
             ObjectNode applied = response.putObject("appliedTraversalPreference").put("routePlanningPreference", planning)
                     .put("riskPreference", planned.appliedRiskPreference());
