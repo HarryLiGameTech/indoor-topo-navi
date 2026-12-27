@@ -1,6 +1,6 @@
 package api
 
-import compiler.{CompilationResult, CompilationWarning}
+import compiler.{CompilationResult, CompilationWarning, ElevatorConstraints}
 import org.antlr.v4.runtime.*
 import topomap.grammar.{MapFileLexer, MapFileParser}
 
@@ -13,16 +13,23 @@ object AuthoringService {
   private def record(fields: (String, AnyRef)*): JMap[String, AnyRef] = fields.toMap.asJava
 
   def warnings(result: CompilationResult): java.util.List[JMap[String, AnyRef]] =
-    result.warnings.map { warning =>
-      val fields: Map[String, AnyRef] = Map("code" -> warning.code, "graph" -> warning.graph, "message" -> warning.message)
-      warning match {
-        case path: CompilationWarning.OversizedPath =>
-          (fields ++ Map("from" -> path.from, "to" -> path.to,
-            "atomicCostSeconds" -> Double.box(path.atomicCostSeconds), "limitSeconds" -> Double.box(path.limitSeconds))).asJava
-        case duplicate: CompilationWarning.AdjacentDuplicate =>
-          fields.updated("node", duplicate.node).asJava
-      }
-    }.asJava
+    result.warnings.map(warning => warningFields(warning).asJava).asJava
+
+  private[api] def warningFields(warning: CompilationWarning): Map[String, AnyRef] = {
+    val fields: Map[String, AnyRef] = Map("code" -> warning.code, "message" -> warning.message)
+    warning match {
+      case path: CompilationWarning.OversizedPath =>
+        fields ++ Map("graph" -> path.graph, "from" -> path.from, "to" -> path.to,
+          "atomicCostSeconds" -> Double.box(path.atomicCostSeconds), "limitSeconds" -> Double.box(path.limitSeconds))
+      case duplicate: CompilationWarning.AdjacentDuplicate =>
+        fields ++ Map("graph" -> duplicate.graph, "node" -> duplicate.node)
+      case lift: CompilationWarning.ElevatorEligibilityUnverified =>
+        fields ++ Map("severity" -> "warning", "transport" -> lift.transport, "check" -> lift.check,
+          "missingUserParameters" -> lift.missingUserParameters.asJava,
+          "missingElevatorParameters" -> lift.missingElevatorParameters.asJava) ++
+          Option.when(lift.unverifiedParts.nonEmpty)("unverifiedParts" -> lift.unverifiedParts.asJava)
+    }
+  }
 
   def inspect(files: JMap[String, String]): JMap[String, AnyRef] = {
     val diagnostics = ListBuffer.empty[JMap[String, AnyRef]]
@@ -88,8 +95,13 @@ object AuthoringService {
             case ctx: MapFileParser.SurfaceDefRootExprContext =>
               Option(ctx.paramList()).foreach(_.param().asScala.foreach { param =>
                 if (param.ID() != null && param.typeExpr() != null) {
-                  parameters += record("name" -> param.ID().getText, "type" -> param.typeExpr().getText,
-                    "source" -> source(file, param.getStart))
+                  val name = param.ID().getText
+                  val declared = param.typeExpr().getText
+                  val location = source(file, param.getStart)
+                  parameters += record("name" -> name, "type" -> declared, "source" -> location)
+                  ElevatorConstraints.declarationError(name, declared).foreach { message =>
+                    diagnostics += record("stage" -> "compile", "message" -> message, "source" -> location)
+                  }
                 }
               })
               Some(("root", ctx.ID().getText, ctx.surfaceBody()))
@@ -119,7 +131,7 @@ object AuthoringService {
       }
     }
     record("constraints" -> record("entries" -> constraints.toList.asJava,
-      "complete" -> Boolean.box(diagnostics.isEmpty)),
+      "complete" -> Boolean.box(!diagnostics.exists(_.get("stage") == "parse"))),
       "parameters" -> parameters.toList.asJava, "diagnostics" -> diagnostics.toList.asJava)
   }
 }

@@ -5,26 +5,6 @@ import data.{LinearSegment, TurnHint}
 import guidance.{EdgeGuidanceMetadata, GuidanceIndex}
 import surfacelang.TopoMapValue
 
-sealed trait CompilationWarning extends Serializable {
-  def graph: String
-  def code: String
-  def message: String
-}
-
-object CompilationWarning {
-  final case class OversizedPath(
-    graph: String, from: String, to: String, atomicCostSeconds: Double, limitSeconds: Double
-  ) extends CompilationWarning {
-    def code: String = "ATOMIC_PATH_EXCEEDS_VISION_CUTOFF"
-    def message: String = "Add an intermediate node and split this atomic path."
-  }
-
-  final case class AdjacentDuplicate(graph: String, node: String) extends CompilationWarning {
-    def code: String = "ADJACENT_DUPLICATE_LINEAR_PATH_NODE"
-    def message: String = "Remove the adjacent duplicate node from this linear path."
-  }
-}
-
 private[compiler] object GuidanceCompiler {
   /** Only Boolean visibility is reserved for guidance. Numeric custom objectives still see their data. */
   def splitVisibility(record: Value.RecordVal): (Value.RecordVal, EdgeGuidanceMetadata) =

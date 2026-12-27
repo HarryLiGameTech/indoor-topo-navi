@@ -2,7 +2,9 @@ package api
 
 import compiler.TopoScriptCompiler
 import compiler.CompilationResult
-import data.NavigationOutputPath
+import compiler.CompilationWarning.ElevatorEligibilityUnverified
+import data.{NavigationOutputPath, TransportKind}
+import guidance.NonWalkingLeg
 import enums.{NavigationError, RoutePlanningPreferences}
 import enums.RoutePlanningPreferences.MinimizeTime
 import enums.VisitingMode.Normal
@@ -27,6 +29,23 @@ object TopoNaviService {
   // Backward-compatible overload with no params
   def compile(files: JMap[String, String]): CompilationResult =
     compile(files, java.util.Collections.emptyMap())
+
+  /** Project only actual elevator rides on the selected plan, using the same numbering as structured steps. */
+  def routeWarnings(result: CompilationResult, plan: NavigationOutputPath): JList[JMap[String, AnyRef]] = {
+    val byLine = result.warnings.collect { case warning: ElevatorEligibilityUnverified => warning }.groupBy(_.transport)
+    if (byLine.isEmpty) return java.util.Collections.emptyList()
+
+    val rides = for {
+      case (NonWalkingLeg(edge), index) <- plan.guidance.legs.zipWithIndex
+      ride <- edge.transport if ride.kind == TransportKind.Elevator
+    } yield ride.lineIdentifier -> Int.box(index + 1)
+    val steps = rides.groupMap(_._1)(_._2)
+    rides.map(_._1).distinct.flatMap { id =>
+      byLine.getOrElse(id, Vector.empty).map { warning =>
+        AuthoringService.warningFields(warning).updated("stepNumbers", steps(id).asJava).asJava
+      }
+    }.asJava
+  }
 
   // 2. Compilation Check (stateless, no cache)
   def validateCode(files: JMap[String, String], params: JMap[String, AnyRef]): String = {

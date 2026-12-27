@@ -8,7 +8,7 @@ import data.{ElevatorBank, Escalator, LinearTransport, NavigationGraph, StairCas
 import corelang.{Environment, Identifier, Value}
 import enums.AttributeValue
 import enums.ElevatorStationCategory.{Entrance, Occupant}
-import surfacelang.{TopoMapValue, TopoNodeRefValue, TransportValue}
+import surfacelang.{TopoMapValue, TopoNodeRefValue, TransportExpr, TransportValue}
 import reasoner.CoordEstimator
 import topomap.grammar.{MapFileLexer, MapFileParser}
 
@@ -42,19 +42,9 @@ class TopoScriptCompiler() {
     // 1b. Parse and elaborate the root file (declares params, constraints, shared defs).
     //     Its elaborated context becomes the base Env for all submaps and transports.
     val rootFile = new File(targetDirectory, "root")
-    val rootEnv = if (rootFile.exists()) {
-      val rootCode = scala.io.Source.fromFile(rootFile).mkString
-      val rootExpr = parseRootFile(rootCode)
-      val paramEnv = params.foldLeft(Environment.empty[Identifier, corelang.Type, Value]) { case (acc, (k, v)) =>
-        acc.addValueVar(Identifier.Symbol(k), v)
-      }
-      rootExpr.elaborate(using TopoEnvironment(paramEnv, Map.empty, Map.empty, Map.empty)).context
-    } else {
-      // No root file — build the base env directly from the supplied params
-      params.foldLeft(Environment.empty[Identifier, corelang.Type, Value]) { case (acc, (k, v)) =>
-        acc.addValueVar(Identifier.Symbol(k), v)
-      }
-    }
+    val root = Option.when(rootFile.exists())(parseRootFile(scala.io.Source.fromFile(rootFile).mkString))
+    val (rootEnv, elevatorInputs) = prepareRoot(root, params)
+    val warnings = Vector.newBuilder[CompilationWarning]
 
     // 2. Parse and Elaborate each topo-map file
     val topoMapFiles = globalConfig.submaps.map(_.name)
@@ -115,12 +105,11 @@ class TopoScriptCompiler() {
         println(s"Parsing transport file: ${fileToRead.getAbsolutePath}")
         val transCode = scala.io.Source.fromFile(fileToRead).mkString
         val transExpr = parseTransportFile(transCode)
-        val elaboratedTransport = transExpr.elaborate(using topoEnvForTransport)
-        elaboratedTransports += elaboratedTransport
+        elaboratedTransports += elaborateTransport(transExpr, elevatorInputs, warnings += _)(using topoEnvForTransport)
       }
     }
     finishCompilation(globalConfig, rootEnv, elaboratedMaps.toMap, allElaboratedMaps,
-      elaboratedTransports.toList, effectiveManagementDomains)
+      elaboratedTransports.toList, effectiveManagementDomains, warnings.result())
   }
 
   // Java-friendly overload
@@ -136,6 +125,7 @@ class TopoScriptCompiler() {
         case d: java.lang.Double  => Value.FloatVal(d.doubleValue())
         case f: java.lang.Float   => Value.FloatVal(f.doubleValue())
         case s: java.lang.String  => Value.StringVal(s)
+        case null => throw new IllegalArgumentException(s"Null value for parameter '$k'")
         case other => throw new RuntimeException(s"Unsupported param type for key '$k': ${other.getClass.getName}")
       }
       k -> value
@@ -152,17 +142,8 @@ class TopoScriptCompiler() {
     metadata.submapRefRegistry = SubmapRefRegistry(globalConfig.submapUsages)
 
     // 1b. Parse and elaborate the root file to get the base env with constraint BoolVals bound.
-    val rootEnv = scalaFiles.get("root").map { rootCode =>
-      val rootExpr = parseRootFile(rootCode)
-      val paramEnv = scalaParams.foldLeft(Environment.empty[Identifier, corelang.Type, Value]) { case (acc, (k, v)) =>
-        acc.addValueVar(Identifier.Symbol(k), v)
-      }
-      rootExpr.elaborate(using TopoEnvironment(paramEnv, Map.empty, Map.empty, Map.empty)).context
-    }.getOrElse {
-      scalaParams.foldLeft(Environment.empty[Identifier, corelang.Type, Value]) { case (acc, (k, v)) =>
-        acc.addValueVar(Identifier.Symbol(k), v)
-      }
-    }
+    val (rootEnv, elevatorInputs) = prepareRoot(scalaFiles.get("root").map(parseRootFile), scalaParams)
+    val warnings = Vector.newBuilder[CompilationWarning]
 
     // 2. Parse and Elaborate each topo-map file
     val topoMapFiles = globalConfig.submaps.map(_.name)
@@ -218,13 +199,33 @@ class TopoScriptCompiler() {
       } else {
         val transCode = transCodeOption.get
         val transExpr = parseTransportFile(transCode)
-        val elaboratedTransport = transExpr.elaborate(using topoEnvForTransport)
-        elaboratedTransports += elaboratedTransport
+        elaboratedTransports += elaborateTransport(transExpr, elevatorInputs, warnings += _)(using topoEnvForTransport)
       }
     }
 
     finishCompilation(globalConfig, rootEnv, elaboratedMaps.toMap, allElaboratedMaps,
-      elaboratedTransports.toList, effectiveManagementDomains)
+      elaboratedTransports.toList, effectiveManagementDomains, warnings.result())
+  }
+
+  private def prepareRoot(root: Option[RootExpr], params: Map[String, Value]): (corelang.Env, Map[String, Value]) = {
+    val inputs = ElevatorConstraints.inputs(params, root.toList.flatMap(_.params))
+    val base = (params ++ inputs).foldLeft(Environment.empty[Identifier, corelang.Type, Value]) {
+      case (env, (key, value)) => env.addValueVar(Identifier.Symbol(key), value)
+    }
+    val context = root.fold(base)(_.elaborate(using TopoEnvironment(base, Map.empty, Map.empty, Map.empty)).context)
+    context -> inputs
+  }
+
+  private def elaborateTransport(
+    expr: TransportExpr, inputs: Map[String, Value], warn: CompilationWarning => Unit
+  )(using env: TopoEnvironment): TransportValue = {
+    if (expr.surfaceType != "Elevator") return expr.elaborate
+    expr.elaborateWithRequirement { local =>
+      // '$' cannot occur in a source identifier. Also avoid names supplied by direct API callers.
+      val id = Iterator.iterate("$native.elevator")(_ + "$").map(Identifier.Symbol.apply)
+        .find(id => !env.env.values.contains(id) && !local.values.contains(id)).get
+      Some(id -> ElevatorConstraints.elaborate(expr.name, local, inputs, warn))
+    }
   }
 
   /** Both compiler entry points use the same runtime map IDs for spatial annotations. */
@@ -234,7 +235,8 @@ class TopoScriptCompiler() {
     baseMaps: Map[String, TopoMapValue],
     allElaboratedMaps: Map[String, TopoMapValue],
     elaboratedTransports: List[TransportValue],
-    effectiveManagementDomains: Map[String, String]
+    effectiveManagementDomains: Map[String, String],
+    transportWarnings: Vector[CompilationWarning]
   ): CompilationResult = {
     val baseNavigationGraphs = baseMaps.view.mapValues(buildNavigationGraph).toMap
 
@@ -289,7 +291,7 @@ class TopoScriptCompiler() {
       mapAttributes = allElaboratedMaps.view.mapValues(DiscoveryMetadata.mapAttributes).toMap,
       transportDeclarations = elaboratedTransports.map(DiscoveryMetadata.transport),
       guidanceIndex = index,
-      warnings = GuidanceCompiler.warnings(globalConfig.orderedSubmapNames, allElaboratedMaps, index)
+      warnings = GuidanceCompiler.warnings(globalConfig.orderedSubmapNames, allElaboratedMaps, index) ++ transportWarnings.distinct
     )
   }
 
