@@ -45,7 +45,7 @@ Building operations load server-managed projects. Only authoring validation acce
 
 - `{buildingId}` is a canonical identifier returned by the building catalogue. Human-language building resolution remains a client/MCP responsibility.
 - All operation inputs other than the building ID belong in a JSON body. POST queries require a JSON object; `{}` is valid when the operation requires no compilation inputs or explicit selection.
-- `userParams` contains compilation-time values, with an empty object as the default. Required inputs are validated against project declarations. Missing, unknown, or incorrectly typed inputs produce explicit input errors; the API does not invent access permissions.
+- `userParams` contains compilation-time values, with an empty object as the default. Required inputs are validated against project declarations. Missing required values, unknown names and incorrect types produce input errors. The five [native elevator inputs](http-api.md#elevator-inputs) are optional unless declared in the root.
 - `traversalPreference` affects route selection and remains separate from compilation parameters and cache identity.
 - IDs are exact and case-sensitive. Fuzzy place-name interpretation remains in MCP; it is not part of identifier disambiguation.
 - Unknown request fields are rejected. A supplied `selection: null` is invalid; omission means no selection filter.
@@ -191,6 +191,7 @@ Content-Type: application/json
     "haveStaffCard": false,
     "haveManagementCard": false,
     "haveRoomKey": false,
+    "haveHotelStaffCard": false,
     "id": 0,
     "aggregatedWeight": 0
   },
@@ -201,6 +202,8 @@ Content-Type: application/json
   }
 }
 ```
+
+A successful route includes `warnings` only for unverified elevator checks on the selected route. Each entry groups the affected `stepNumbers` by transport and check. See the [response contract](http-api.md#route-calculation).
 
 Route endpoints use qualified `mapId::localNodeId` references. The short-ID resolution specified for neighbors does not implicitly change route endpoint resolution.
 
@@ -262,6 +265,7 @@ Content-Type: application/json
     "haveStaffCard": false,
     "haveManagementCard": false,
     "haveRoomKey": false,
+    "haveHotelStaffCard": false,
     "id": 0,
     "aggregatedWeight": 0
   },

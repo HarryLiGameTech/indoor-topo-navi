@@ -25,7 +25,7 @@ Run the full test suite with:
 ./gradlew test --continue
 ```
 
-The full suite currently has known failures in mixed arithmetic and example data; see the [validation findings](docs/arithmetic-validation-findings.md).
+See the [arithmetic validation findings](docs/arithmetic-validation-findings.md) for mixed numeric inputs. Run `./gradlew check` to include PostgreSQL integration tests with Docker.
 
 Run the opt-in [transport benchmark testers](toponavi-dsl/src/benchmark/README.md) with `./gradlew :toponavi-dsl:transportBenchmark`. They report compilation and routing performance separately from the test suite; use `--args='--profile smoke'` for a quick correctness check.
 
@@ -40,10 +40,10 @@ The Web service now defaults to a per-JVM Caffeine cache. Identical requests reu
 | Deployment setting | Behavior |
 |---|---|
 | No overrides, or `TOPONAVI_COMPILATION_CACHE_MODE=caffeine` | Start with empty memory. Only [explicitly selected instances](#common-compilation-instances) use disk. |
-| `TOPONAVI_COMPILATION_CACHE_MODE=disk` | Restore the previous disk-only path for every instance using the existing `compilation-v3` files. |
+| `TOPONAVI_COMPILATION_CACHE_MODE=disk` | Restore the previous disk-only path for every instance using `compilation-v4` files. |
 | `TOPONAVI_COMPILATION_CACHE_ENABLED=false` | Bypass both caches and compile each request directly, regardless of mode. |
 
-Restart the Web service after changing its environment. With Compose, recreate `toponavi-web` to pick up changes to `.env`. Existing disk files remain compatible. The default configuration leaves them untouched.
+Restart the Web service after changing its environment. With Compose, recreate `toponavi-web` to pick up changes to `.env`. The service ignores earlier cache formats and rebuilds entries on demand. Existing files remain on disk.
 
 Spring properties under `toponavi.compilation-cache` control the in-memory mode.
 
@@ -53,8 +53,8 @@ Spring properties under `toponavi.compilation-cache` control the in-memory mode.
 | `maximum-heap-ratio` | `0.125` | Use the smaller of the configured weight and this fraction of the JVM maximum heap |
 | `expire-after-access` | `30m` | Idle time for ordinary instances |
 | `common-expire-after-access` | `7d` | Idle time for explicitly listed instances |
-| `common-instances` | `[]` | Exact building IDs and complete sets of typed root parameters |
-| `common-instances[].persist-to-disk` | `false` | Read and write the v3 disk cache for this instance on memory misses |
+| `common-instances` | `[]` | Exact building IDs and complete sets of typed compilation inputs |
+| `common-instances[].persist-to-disk` | `false` | Read and write the v4 disk cache for this instance on memory misses |
 | `compiler-threads` | `2` | Concurrent compilations of different keys |
 | `queue-capacity` | `4` | Queued compilations awaiting a worker |
 | `wait-timeout` | `30s` | How long one request waits for a result |
@@ -88,7 +88,7 @@ toponavi:
         persist-to-disk: false
 ```
 
-Building IDs and parameter names are case-sensitive. The entire parameter map must match after request validation, in any order. Use YAML booleans for `Bool`, integers for `Int`, decimals such as `1.0` for `Float`, and quotes for strings such as `"false"`. Omitting `user-params` matches only a building with no root parameters. Duplicate instances and unknown cache settings fail startup. A valid entry that no longer matches the project's declarations has no effect.
+Building IDs and parameter names are case-sensitive. The entire parameter map must match after request validation, in any order. Use YAML booleans for `Bool`, integers for `Int`, decimals such as `1.0` for `Float`, and quotes for strings such as `"false"`. Include any supplied elevator inputs in the match. Omitting `user-params` matches only an empty input map. Duplicate instances and unknown cache settings fail startup. A valid entry that no longer matches the project's declarations has no effect.
 
 If two parameter names differ only in case or underscores, use Spring's quoted bracket syntax to keep their values distinct, e.g. `user-params: {"[id]": 1, "[ID]": 2, "[i_d]": 3}`.
 
@@ -96,7 +96,7 @@ Each memory hit renews the idle time. All instances load on demand and share the
 
 ### Reuse across restarts
 
-In Caffeine mode, a memory hit skips disk I/O. On a miss with `persist-to-disk: true`, the shared load looks for the exact v3 entry under `${user.home}/.toponavi-cache`. If it is absent or unreadable, the worker compiles the current snapshot and saves the result before sharing it. A failed write still allows memory reuse. Omitting the flag or setting it to `false` skips both disk reads and writes, even when a file from an earlier deployment exists.
+In Caffeine mode, a memory hit skips disk I/O. On a miss with `persist-to-disk: true`, the shared load looks for the exact v4 entry under `${user.home}/.toponavi-cache`. If it is absent or unreadable, the worker compiles the current snapshot and saves the result before sharing it. A failed write still allows memory reuse. Omitting the flag or setting it to `false` skips both disk reads and writes, even when a file from an earlier deployment exists.
 
 Source changes produce new keys. The idle timeout and weight budget apply only to memory. Old disk files remain until removed, including when persistence is turned off. Keep this directory writable only by the service account. For container replacement, see the [deployment notes](docs/synology-container-manager.md#notes).
 
@@ -108,10 +108,10 @@ The [examples](examples/) directory contains four datasets. Their root declarati
 |---|---|
 | `indigoBJ` | None |
 | `trent` | `haveStaffCard: Bool`, `timeOfDay: Int` |
-| `swfc` | `haveStaffCard: Bool`, `haveManagementCard: Bool`, `haveRoomKey: Bool`, `id: Int`, `aggregatedWeight: Int` |
+| `swfc` | `haveStaffCard: Bool`, `haveManagementCard: Bool`, `haveRoomKey: Bool`, `haveHotelStaffCard: Bool`, `id: Int`, `aggregatedWeight: Int` |
 | `nbc4` | `haveStaffCard: Bool`, `haveManagementCard: Bool`, `id: Int`, `aggregatedWeight: Int` |
 
-Supply inputs through the compiler parameter map or the API's `userParams` field. These datasets include legacy syntax and validation issues; their presence does not guarantee successful compilation. Use the synthetic projects in the compiler tests for reproducible examples.
+Supply inputs through the compiler parameter map or the API's `userParams` field. The [optional elevator inputs](docs/http-api.md#elevator-inputs) also work without root declarations. An explicitly declared input such as SWFC’s `aggregatedWeight` remains required and keeps its declared type.
 
 The web service stores TopoScript project sources in PostgreSQL and manages them through the service-authenticated `/api/v1/projects` API. The example directories are not loaded at runtime; import them explicitly with `tools/import_toposcript_project.py` (see the [deployment guide](docs/synology-container-manager.md#5-import-map-projects)). `GET /api/v1/buildings` lists stored projects that have a root `configuration.tcfg` or `configuration` file. After importing the shipped examples, the response is `{"status":"success","buildings":["indigoBJ","nbc4","swfc","trent"]}`. This inventory does not compile the maps or validate a user's access parameters. An empty store returns an empty list; an unavailable database returns HTTP 503. MCP reads this endpoint at startup, so restart MCP after changing stored projects. Clients authenticate with the configured service credential (`TOPONAVI_SERVICE_TOKEN`) as a Bearer token; navigation and discovery also allow anonymous access to buildings explicitly listed in `TOPONAVI_ANONYMOUS_BUILDINGS`.
 

@@ -37,6 +37,7 @@ curl -sS "$TOPONAVI_URL/api/v1/buildings/swfc/find-route" \
       "haveStaffCard": false,
       "haveManagementCard": false,
       "haveRoomKey": false,
+      "haveHotelStaffCard": false,
       "id": 0,
       "aggregatedWeight": 0
     },
@@ -52,12 +53,26 @@ Authentication is required by default for building operations and authoring vali
 
 - Send POST inputs as a JSON object with `Content-Type: application/json`. Do not place operation inputs in URL query parameters.
 - Use the exact building ID from `/buildings`, URL-encoded as one path segment. Node references use `mapId::localNodeId`, for example `LowerLobby::cafe`.
-- Supply the project's declared compilation inputs in `userParams`. Omission means `{}`; required inputs are not given invented defaults. Unknown inputs, missing inputs, and incorrect JSON types are errors.
+- Supply the project's declared compilation inputs in `userParams`. Omission means `{}`; required inputs are not given invented defaults. Unknown names, missing required inputs and incorrect JSON types are errors.
 - `Bool`, `Int`, `Float`, and `String` inputs accept JSON booleans, signed 64-bit integers, finite numbers, and strings respectively. Do not send numeric or boolean inputs as strings.
 - Reuse the same `userParams` across discovery, detail expansion, and routing to keep the same compilation context. These values describe map policies; they do not authenticate a caller.
 - Unknown request fields are rejected. Optional objects such as `selection` may be omitted, but must not be null.
 
-SWFC requires the five inputs shown above. Other projects declare their own inputs. Obtain them from the project's documentation or, when you have its source files, the authoring endpoint's `parameters` catalogue. `/buildings` does not return parameter schemas.
+SWFC requires the six inputs shown above. Other projects declare their own inputs. Obtain them from the project's documentation or, when you have its source files, the authoring endpoint's `parameters` catalogue. `/buildings` does not return parameter schemas.
+
+### Elevator inputs
+
+These optional `userParams` work without a `root` file. A compatible explicit root declaration keeps its required status and type. For example, SWFC requires an integer `aggregatedWeight`. The source catalogue only lists authored declarations.
+
+| Input | Type and units | Compared with |
+|---|---|---|
+| `persons` | Nonnegative integer | Passengers per car, `capacity` |
+| `aggregatedWeight` | Nonnegative finite number in kg, including people and cargo | Rated load per car, `duty` |
+| `itemLength`, `itemWidth`, `itemHeight` | Positive finite numbers in metres | Cabin and door clearances |
+
+Passenger and weight checks are independent. The compiler makes no weight estimate. Supplying any item measurement activates both dimension checks for one upright box. A 90-degree horizontal rotation is allowed with the same orientation through the door and in the cabin. See [elevator specifications](topo-script-reference/transport/elevators.html#duty).
+
+Equality is allowed. Exceeding a known limit removes the elevator's rides at compilation. Missing information leaves a check unverified, and another known limit can still rule the elevator out. Invalid input values return `INVALID_USER_PARAMS`.
 
 ## Endpoint reference
 
@@ -135,8 +150,26 @@ Successful route fields:
 | `steps` | Ordered route legs |
 | `appliedTraversalPreference` | Applied primary preference, risk preference, bans, requested `minimizeTag`, and normalized `customObjective` when present |
 | `riskSummary` | Present when the route includes uncertain access; contains reasons and `routeNotNecessarilyAvailable` |
+| `warnings` | Present only for unverified checks on elevators actually used. `stepNumbers` refers to one-based steps. |
 | `path` | Human-readable route text; use structured steps for application logic |
 | `deprecations` | Field migration notices |
+
+An elevator warning describes a missing specification or input. It has no effect on risk preference, availability or cost. Repeated rides share one warning per elevator and check. The checks are `passenger_capacity`, `carrying_load` and `cargo_dimensions`. The last includes `unverifiedParts` naming `cabin`, `doorway` or both.
+
+```json
+{
+  "warnings": [{
+    "code": "ELEVATOR_ELIGIBILITY_UNVERIFIED",
+    "severity": "warning",
+    "transport": "LiftA",
+    "check": "carrying_load",
+    "missingUserParameters": ["aggregatedWeight"],
+    "missingElevatorParameters": [],
+    "message": "Carrying load could not be verified for LiftA. Missing aggregatedWeight.",
+    "stepNumbers": [2, 5]
+  }]
+}
+```
 
 Steps have a one-based `step`, `type`, `costSeconds`, `waypoints`, `tags`, `requiredActions`, and `requiredActionEvents`. Walking types are `Walk` and `WalkStraight`, with `graph`, `from`, and `to`. Both can include `turnDirection` and `turnAtNode` at the start of the step. Transport steps use `type: "Transport"`, `description`, `fromGraph`, and `toGraph`. Preserve action events and any step-level uncertainty metadata when displaying instructions.
 
@@ -194,6 +227,7 @@ const userParams = {
   haveStaffCard: false,
   haveManagementCard: false,
   haveRoomKey: false,
+  haveHotelStaffCard: false,
   id: 0,
   aggregatedWeight: 0,
 };
@@ -325,7 +359,7 @@ After source inspection, the response includes:
 | `diagnostics` | Diagnostic `stage`, `message`, and source location where available |
 | `warnings` | Nonfatal compilation findings for the submitted parameters. Empty when there are none. |
 
-Warnings alone preserve HTTP 200, `valid: true` and an empty `diagnostics` array. Each warning includes `code`, `graph` and `message`. `ADJACENT_DUPLICATE_LINEAR_PATH_NODE` identifies the repeated `node`. `ATOMIC_PATH_EXCEEDS_VISION_CUTOFF` identifies an evaluated atomic path whose normal walking cost exceeds its strictest corridor limit. Each bidirectional declaration generates at most one such warning per configured map.
+Warnings alone preserve HTTP 200, `valid: true` and an empty `diagnostics` array. Authoring returns all elevator findings for this compilation using the route warning fields above, omitting `stepNumbers`. Guidance warnings include `code`, `graph` and `message`. `ADJACENT_DUPLICATE_LINEAR_PATH_NODE` identifies the repeated `node`. `ATOMIC_PATH_EXCEEDS_VISION_CUTOFF` identifies an evaluated atomic path whose normal walking cost exceeds its strictest corridor limit. Each bidirectional declaration generates at most one such warning per configured map.
 
 For example, an author can act on the following validation response fragment.
 
