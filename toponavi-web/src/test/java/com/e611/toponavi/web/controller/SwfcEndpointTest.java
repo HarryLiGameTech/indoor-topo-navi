@@ -44,7 +44,7 @@ class SwfcEndpointTest {
     private ObjectNode request() {
         ObjectNode body = MAPPER.createObjectNode();
         body.putObject("userParams").put("haveStaffCard", false).put("haveManagementCard", false)
-                .put("haveRoomKey", false).put("id", 0).put("aggregatedWeight", 0);
+                .put("haveHotelStaffCard", false).put("haveRoomKey", false).put("id", 0).put("aggregatedWeight", 0);
         return body;
     }
 
@@ -175,8 +175,8 @@ class SwfcEndpointTest {
         body.set("files", MAPPER.valueToTree(buildings.files("swfc")));
         JsonNode missing = MAPPER.readTree(mvc.perform(post("/api/v1/authoring/validate").contentType("application/json").content(body.toString()))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString());
-        assertEquals(5, missing.path("parameters").size());
-        assertEquals(4, missing.path("constraints").path("entries").size());
+        assertEquals(6, missing.path("parameters").size());
+        assertEquals(7, missing.path("constraints").path("entries").size());
         assertTrue(missing.path("constraints").path("complete").asBoolean());
         body.set("userParams", request().get("userParams"));
         JsonNode validated = MAPPER.readTree(mvc.perform(post("/api/v1/authoring/validate").contentType("application/json").content(body.toString()))

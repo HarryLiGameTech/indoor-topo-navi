@@ -1,4 +1,5 @@
-root SWFC(haveStaffCard: Bool, 
+root SWFC(
+            haveStaffCard: Bool,
             haveManagementCard: Bool, 
             haveRoomKey: Bool, 
             haveHotelStaffCard: Bool, 

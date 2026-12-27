@@ -98,6 +98,7 @@ object SwfcTransportGraphGroundTruth {
     "haveStaffCard" -> java.lang.Boolean.TRUE,
     "haveManagementCard" -> java.lang.Boolean.TRUE,
     "haveRoomKey" -> java.lang.Boolean.TRUE,
+    "haveHotelStaffCard" -> java.lang.Boolean.TRUE,
     "id" -> java.lang.Integer.valueOf(1919810),
     "aggregatedWeight" -> java.lang.Integer.valueOf(10)
   )
@@ -166,7 +167,7 @@ object SwfcTransportGraphGroundTruth {
         "# TopoNavi transport graph ground truth",
         "# fixture: ground-truth-for-test",
         "# source: examples/swfc",
-        "# parameters: haveStaffCard=true, haveManagementCard=true, haveRoomKey=true, id=1919810, aggregatedWeight=10",
+        "# parameters: haveStaffCard=true, haveManagementCard=true, haveRoomKey=true, haveHotelStaffCard=true, id=1919810, aggregatedWeight=10",
         "# comparison: exact station nodes and directed connectivity; absolute edge-time difference <= 2.0 seconds",
         s"# nodes: ${graphSnapshot.nodes.size}",
         s"# edges: ${graphSnapshot.edgeCosts.size}"
