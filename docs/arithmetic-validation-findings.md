@@ -1,6 +1,6 @@
 # Arithmetic validation findings
 
-Updated 2026-09-28 after the approved division implementation. Division is implemented in the syntax visitor, `OpKind`, `Term.infer`, `TypeChecker`, and the interpreter. Mixed addition, subtraction, and multiplication remain deferred.
+Addition, subtraction and multiplication now promote mixed numeric operands to Float. Division continues to return Float for all numeric operand combinations.
 
 The acceptance suite is `toponavi-dsl/src/test/scala/ArithmeticCompilationTest.scala`. It checks division and root functions through both in-memory and directory compilation. `DivisionTest.scala` separately exercises parsing, type inference, type checking, evaluation, and arithmetic errors.
 
@@ -11,19 +11,17 @@ Run it with:
 ./gradlew :toponavi-dsl:test --tests DivisionTest
 ```
 
-The arithmetic suite intentionally retains six failing acceptance tests for mixed addition, subtraction, and multiplication. Those operations were excluded from the approved division scope. The dedicated division suite passes.
-
 ## Observed results
 
 | Cases | Result | Failure |
 |---|---|---|
 | Same-type `Int` and `Float` addition, subtraction, multiplication | 6 pass | — |
 | Division with `Int/Int`, `Float/Float`, `Int/Float`, `Float/Int`, both compiler entry points | 8 pass | — |
-| Mixed addition, subtraction, multiplication, both operand orders | 6 fail | `Interpreter: Binary operation on incompatible types` |
+| Mixed addition, subtraction, multiplication, both operand orders | 6 pass | — |
 | Documented `timeWhenRushing` with 150, 240, 300, and 450 seconds/km, both compiler entry points | 8 pass | — |
 | Zero-denominator and negative-path-cost validation, both compiler entry points | 4 pass | — |
 
-Arithmetic compilation: **32 tests, 26 passed, 6 failed**. Dedicated division: **46 tests, all passed**.
+Arithmetic compilation: **32 tests, 32 passed**. Dedicated division: **46 tests, all passed**.
 
 ## Implemented division contract
 
@@ -36,11 +34,9 @@ The existing `/` grammar now maps to `OpKind.Div`. Every numeric operand combina
 - Division shares multiplication's precedence and associates to the left.
 - Floating-point rounding applies; converting integers beyond 2^53 can lose precision.
 
-## Mixed addition, subtraction, and multiplication have no numeric promotion
+## Mixed arithmetic
 
-Mixed expressions such as `5 + 2.5` parse successfully. In the tested path-data route, they reach `Interpreter.evalTramp`, whose addition, subtraction, and multiplication cases support `IntVal`/`IntVal` and `FloatVal`/`FloatVal` but not mixed pairs. The fallback throws the incompatible-types exception.
-
-Separately, `Term.infer` in `corelang/Syntax.scala` and `checkBinOp` in `corelang/TypeChecker.scala` also lack mixed rules for these three operators. Those are additional implementation gaps identified by inspection; they are not the immediate exception source for these path-cost tests. A future change must align numeric promotion and result types across these layers, including both operand orders.
+For addition, subtraction and multiplication, two integers still yield an integer. If either numeric operand is a Float, the interpreter converts the other to Double and preserves operand order. Both type checkers infer Float for these operations. Mixed comparisons remain outside this change.
 
 ## The documented calculation needs fractional division
 

@@ -62,8 +62,19 @@ class TypeCheckerTest extends AnyFunSuite with Matchers {
     ok(Term.BinOp(OpKind.Concat, Term.StringLit("a"), Term.StringLit("b")), Type.StringType)
   }
 
-  test("type mismatch in binary operator is an error") {
-    err(Term.BinOp(OpKind.Add, Term.IntLit(1), Term.FloatLit(2.0)))
+  test("mixed arithmetic promotes to Float in inference and type checking") {
+    for (op <- List(OpKind.Add, OpKind.Sub, OpKind.Mul)) {
+      val i = Term.IntLit(1)
+      val f = Term.FloatLit(2.5)
+      for (term <- List(Term.BinOp(op, i, f), Term.BinOp(op, f, i))) {
+        ok(term, Type.FloatType)
+        term.infer() shouldBe Type.FloatType
+      }
+    }
+  }
+
+  test("non-numeric type mismatch in binary operator is an error") {
+    err(Term.BinOp(OpKind.Add, Term.IntLit(1), Term.StringLit("2")))
   }
 
   test("applying add to booleans is an error") {
