@@ -26,8 +26,7 @@ class DiskCompilationCacheTest {
                     }
                     """);
     private static final Map<String, Object> PARAMS = Map.of("limit", 5L, "clear", false);
-    // Recorded for these exact inputs with the pre-refactor v3 implementation.
-    private static final String HASH = "aa1c93676a9c59c024abae9eeb882fb346fb4b2b9ef8655fc3d5e75bf54975da";
+    private static final String HASH = CompilationCacheKey.of("hall", FILES, PARAMS).hash();
 
     @TempDir Path directory;
 
@@ -37,7 +36,19 @@ class DiskCompilationCacheTest {
     }
 
     @Test
-    void readsV3ObjectsWithAndWithoutTheOptionalSidecar() throws Exception {
+    void skipsReadablePreConstraintGraphs() throws Exception {
+        String previous = "aa1c93676a9c59c024abae9eeb882fb346fb4b2b9ef8655fc3d5e75bf54975da";
+        var compiled = TopoNaviService.compile(FILES, PARAMS);
+        try (var output = new ObjectOutputStream(Files.newOutputStream(directory.resolve(previous + ".ser")))) {
+            output.writeObject(compiled);
+        }
+        var cache = new DiskCompilationCache(directory);
+        assertSame(compiled, cache.getOrCompile("hall", FILES, PARAMS, () -> compiled));
+        assertTrue(Files.exists(directory.resolve(HASH + ".ser")));
+    }
+
+    @Test
+    void readsCurrentObjectsWithAndWithoutTheOptionalSidecar() throws Exception {
         try (var output = new ObjectOutputStream(Files.newOutputStream(directory.resolve(HASH + ".ser")))) {
             output.writeObject(TopoNaviService.compile(FILES, PARAMS));
         }

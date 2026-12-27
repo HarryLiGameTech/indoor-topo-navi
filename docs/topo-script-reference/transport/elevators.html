@@ -77,13 +77,25 @@
               <td><code>capacity</code></td>
               <td><code>Int</code></td>
               <td><code>13</code></td>
-              <td>Modeled passenger capacity of each car.</td>
+              <td>Maximum passengers per car. The default applies only to modeling.</td>
             </tr>
             <tr>
               <td><code>duty</code></td>
               <td><code>Int</code></td>
               <td><code>1000</code></td>
-              <td>Rated carrying load of the elevator.</td>
+              <td>Rated load in kg per car. The default applies only to modeling.</td>
+            </tr>
+            <tr>
+              <td><code>length</code>, <code>width</code>, <code>height</code></td>
+              <td><code>Int</code> or <code>Float</code></td>
+              <td>None</td>
+              <td>Usable cabin dimensions in metres. Length runs inward from the door.</td>
+            </tr>
+            <tr>
+              <td><code>doorWidth</code>, <code>doorHeight</code></td>
+              <td><code>Int</code> or <code>Float</code></td>
+              <td>None</td>
+              <td>Clear opening of the fully open entrance in metres.</td>
             </tr>
           </tbody>
         </table>
@@ -91,8 +103,16 @@
       </section>
 
       <section id="duty">
-        <h2>Duty and Carrying Load</h2>
-        <p><code>duty</code> is currently retained in the compiled elevator model for application-side inspection but does not affect route eligibility or route cost. It is intended to participate in a native implicit constraint in a future language version, allowing the engine to compare an elevator's duty with the requested carrying load.</p>
+        <h2>Passenger, Load and Cargo Limits</h2>
+        <p>Declare positive per-car limits in the local record. Both integer ratings must fit a signed 32-bit integer. All measurements must be finite.</p>
+        <pre><code>let params = {
+  capacity = 13, duty = 1600, carAmount = 4,
+  length = 2.5, width = 1.8, height = 2.4,
+  doorWidth = 1.1, doorHeight = 2.0
+}</code></pre>
+        <p>The compiler accepts five optional user inputs, even without a root declaration. An explicit compatible declaration keeps its type and stays required. Supply <code>persons</code> as a nonnegative integer and <code>aggregatedWeight</code> as the total nonnegative weight of people, cargo and equipment in kg. The checks are independent. Four cars still allow a group of at most 13 passengers in this example. Equality at either limit is allowed.</p>
+        <p>Any of <code>itemLength</code>, <code>itemWidth</code> or <code>itemHeight</code> activates dimensional checks. Supply all three as positive numbers in metres. One upright box may swap length and width, using the same orientation through the door and inside the cabin. A 1.8 × 0.8 × 2.1 m item fits the example cabin but exceeds the door height. The model excludes tilting, packing and loading maneuvers.</p>
+        <p>A known violation prevents all rides on that elevator, even if a ride policy grants access. Existing station restrictions still apply. Missing operands produce <code>ELEVATOR_ELIGIBILITY_UNVERIFIED</code> warnings. The compiler enforces the remaining known limits. It never uses the modeling defaults to certify capacity or load. Route responses report only warnings for elevators actually used.</p>
       </section>
 
       <section id="station-fields">

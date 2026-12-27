@@ -55,7 +55,6 @@ topo-map Floor3(){
   topo-node room_350_out
   topo-node room_349 {description = "marketing office"}
   topo-node room_349_out
-  topo-node room_354
   topo-node room_352
   topo-node room_354
   topo-node room_353_354_355_out

@@ -300,6 +300,8 @@ object TypeChecker {
       case (OpKind.Sub, Type.FloatType, Type.FloatType) => TypeCheckResult.Ok(Type.FloatType)
       case (OpKind.Mul, Type.FloatType, Type.FloatType) => TypeCheckResult.Ok(Type.FloatType)
 
+      case (OpKind.Add | OpKind.Sub | OpKind.Mul, Type.IntType, Type.FloatType) => TypeCheckResult.Ok(Type.FloatType)
+      case (OpKind.Add | OpKind.Sub | OpKind.Mul, Type.FloatType, Type.IntType) => TypeCheckResult.Ok(Type.FloatType)
       case (OpKind.Div, Type.IntType, Type.IntType)     => TypeCheckResult.Ok(Type.FloatType)
       case (OpKind.Div, Type.IntType, Type.FloatType)   => TypeCheckResult.Ok(Type.FloatType)
       case (OpKind.Div, Type.FloatType, Type.IntType)   => TypeCheckResult.Ok(Type.FloatType)

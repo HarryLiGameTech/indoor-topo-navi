@@ -266,6 +266,8 @@ enum Term {
       case (OpKind.Add, Type.FloatType, Type.FloatType) => Type.FloatType
       case (OpKind.Sub, Type.FloatType, Type.FloatType) => Type.FloatType
       case (OpKind.Mul, Type.FloatType, Type.FloatType) => Type.FloatType
+      case (OpKind.Add | OpKind.Sub | OpKind.Mul, Type.IntType, Type.FloatType) => Type.FloatType
+      case (OpKind.Add | OpKind.Sub | OpKind.Mul, Type.FloatType, Type.IntType) => Type.FloatType
       case (OpKind.Div, Type.IntType, Type.IntType)     => Type.FloatType
       case (OpKind.Div, Type.IntType, Type.FloatType)   => Type.FloatType
       case (OpKind.Div, Type.FloatType, Type.IntType)   => Type.FloatType

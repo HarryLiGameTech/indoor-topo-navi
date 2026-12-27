@@ -104,7 +104,7 @@ class BuildingCatalogTest {
             assertEquals("incompatible serialized graph", Files.readString(cacheDir.resolve(oldKey + ".ser")));
         }
         var restored = new DiskCompilationCache(cacheDir).getOrCompile("lobby", files, Map.of(),
-                () -> fail("Expected the v3 entry written by BuildingService"));
+                () -> fail("Expected the v4 entry written by BuildingService"));
         var paths = scala.jdk.javaapi.CollectionConverters.asJava(restored.graphs().apply("Lobby").adjacencyList());
         assertEquals(2, paths.size());
         assertTrue(paths.stream().allMatch(path -> path.guidance().transparent()));

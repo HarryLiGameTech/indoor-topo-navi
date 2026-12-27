@@ -6,7 +6,6 @@ import org.scalatest.matchers.should.Matchers
 import java.nio.file.Files
 import scala.jdk.CollectionConverters.*
 
-// Mixed addition, subtraction, and multiplication remain failing acceptance tests.
 class ArithmeticCompilationTest extends AnyFunSuite with Matchers {
   private def compileCost(expression: String, root: Option[String] = None, fromDirectory: Boolean = false): Double = {
     val files = Map(

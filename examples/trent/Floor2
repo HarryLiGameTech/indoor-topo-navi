@@ -120,7 +120,6 @@ topo-map Floor2(){
   topo-node room_265_out
   topo-node room_264_out
   topo-node room_263_out
-  topo-node room_263_out
   topo-node room_261_out
   topo-node room_260_out
   topo-node room_259_out

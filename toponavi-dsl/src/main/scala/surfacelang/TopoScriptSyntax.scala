@@ -239,7 +239,13 @@ case class TransportExpr(
   ridePolicies: List[RidePolicyExpr] = List.empty,
   direction: Option[TransportDirectionExpr] = None
 ) extends SyntaxNameSpace with SurfaceSyntax with Elaborateable[TransportValue] {
-  override def elaborate(using topoEnv: TopoEnvironment): TransportValue = {
+  override def elaborate(using topoEnv: TopoEnvironment): TransportValue =
+    elaborateWithRequirement(_ => None)
+
+  /** Additional requirements arrive in the same form as an elaborated named constraint. */
+  def elaborateWithRequirement(
+    additional: Env => Option[(Identifier, Value.BoolVal)]
+  )(using topoEnv: TopoEnvironment): TransportValue = {
     val rideDirections = direction.map { declaration =>
       if (surfaceType != "Escalator") {
         throw new RuntimeException(s"direction is only supported for Escalator transports, got '$surfaceType' in '$name'")
@@ -254,9 +260,15 @@ case class TransportExpr(
 
     // Evaluate each named constraint and bind its BoolVal into the env by name,
     // so that `requires <Name>` on stations resolves as a plain Expr.Var lookup.
-    val envWithConstraints = constraints.foldLeft(envWithLocals) { (acc, c) =>
-      acc.copy(env = acc.env.addValueVar(Identifier.Symbol(c.name), c.elaborate(using acc)))
+    def bind(e: TopoEnvironment, id: Identifier, value: Value.BoolVal): TopoEnvironment =
+      e.copy(env = e.env.addValueVar(id, value))
+
+    val authored = constraints.foldLeft(envWithLocals) { (acc, c) =>
+      bind(acc, Identifier.Symbol(c.name), c.elaborate(using acc))
     }
+    val extra = additional(localCtx)
+    val envWithConstraints = extra.foldLeft(authored) { case (acc, (id, value)) => bind(acc, id, value) }
+    val refs = extra.toList.map { case (id, _) => Expr.Var(id) }
 
     def constraintsPass(constraints: List[Expr]): Boolean = constraints.forall { expr =>
       Interpreter.eval(expr.toTerm(envWithConstraints.env))(using envWithConstraints.env) match {
@@ -269,8 +281,9 @@ case class TransportExpr(
       name = name,
       surfaceType = this.surfaceType,
       stations = stations.map { station =>
-        val departAllowed = constraintsPass(station.constraints ++ station.departConstraints)
-        val arriveAllowed = constraintsPass(station.constraints ++ station.arriveConstraints)
+        // Append last so a failed implicit check cannot hide an invalid authored reference.
+        val departAllowed = constraintsPass(station.constraints ++ station.departConstraints ++ refs)
+        val arriveAllowed = constraintsPass(station.constraints ++ station.arriveConstraints ++ refs)
 
         // Strict Validation: Ensure the referenced node exists
         if (topoEnv.resolveNode(station.node.fromMapName, station.node.nodeName).isEmpty) {

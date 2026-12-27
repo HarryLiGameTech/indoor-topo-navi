@@ -57,7 +57,7 @@ public class AuthoringApiService {
             ObjectNode inspection = mapper.valueToTree(AuthoringService.inspect(files));
             inspection.putArray("warnings");
             if (!inspection.path("diagnostics").isEmpty()) return failure(inspection,
-                    new ApiException(422, "INVALID_TOPOSCRIPT", "Source parsing failed."));
+                    new ApiException(422, "INVALID_TOPOSCRIPT", "Source inspection failed."));
             Map<String, Object> params;
             try { params = parameters.resolve(inspection, userParams); }
             catch (ApiException error) { return failure(inspection, error); }

@@ -10,7 +10,7 @@ Run from the repository root. Pass the project's Bool and Int root parameters ex
 ./gradlew :toponavi-dsl:generateTesterCache --args='--help'
 
 ./gradlew :toponavi-dsl:generateTesterCache \
-  --args='--project examples/swfc --param haveStaffCard=true --param haveManagementCard=true --param haveRoomKey=true --param id=1919810 --param aggregatedWeight=10'
+  --args='--project examples/swfc --param haveStaffCard=true --param haveManagementCard=true --param haveRoomKey=true --param haveHotelStaffCard=true --param id=1919810 --param aggregatedWeight=10'
 
 ./gradlew :toponavi-dsl:generateTesterCache \
   --args='--project examples/trent --param haveStaffCard=true --param timeOfDay=36000'

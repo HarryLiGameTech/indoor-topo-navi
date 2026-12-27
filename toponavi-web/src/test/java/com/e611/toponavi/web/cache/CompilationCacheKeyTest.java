@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 class CompilationCacheKeyTest {
     @Test
-    void matchesTheOriginalV3DigestRegardlessOfInputOrder() {
+    void invalidatesPreConstraintGraphsAndKeepsInputOrderIndependent() {
         var files = new TreeMap<String, String>();
         files.put("root", "root 示例() {}\n");
         files.put("入口.tmap", "入口 \r\n");
@@ -21,9 +21,10 @@ class CompilationCacheKeyTest {
         params.put("zone", "南楼");
         params.put("scale", 1.5);
 
-        // Captured from CompilationCacheService before extracting the key.
+        // Matching v3 sources must miss after native constraints become part of compilation.
         var key = CompilationCacheKey.of("building", files, params);
-        assertEquals("464390dbcd4cbeeedb90d9663c2bf5dcb2045aa6f17b1ea3822589925ea438bf", key.hash());
+        assertNotEquals("464390dbcd4cbeeedb90d9663c2bf5dcb2045aa6f17b1ea3822589925ea438bf", key.hash());
+        assertEquals("1c63836ad890d5a9605ec289e8f6d9a8224816096646a41e4010ab2670e5be0f", key.hash());
         assertEquals(key, CompilationCacheKey.of("building", files.descendingMap(), params.descendingMap()));
     }
 

@@ -46,7 +46,6 @@ topo-map floor4(){
   topo-node room_465_466_out
   topo-node room_465
   topo-node room_466
-  topo-node room_467
   topo-node room_468B
   topo-node room_468A
   topo-node room_472

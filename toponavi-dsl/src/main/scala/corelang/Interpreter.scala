@@ -109,6 +109,13 @@ object Interpreter {
         case (OpKind.Eq, Value.IntVal(l), Value.IntVal(r)) => Value.BoolVal(l == r)
         case (OpKind.Lt, Value.IntVal(l), Value.IntVal(r)) => Value.BoolVal(l < r)
         case (OpKind.Gt, Value.IntVal(l), Value.IntVal(r)) => Value.BoolVal(l > r)
+        // Mixed arithmetic promotes only the integer operand.
+        case (OpKind.Add, Value.IntVal(l), Value.FloatVal(r)) => Value.FloatVal(l.toDouble + r)
+        case (OpKind.Add, Value.FloatVal(l), Value.IntVal(r)) => Value.FloatVal(l + r.toDouble)
+        case (OpKind.Sub, Value.IntVal(l), Value.FloatVal(r)) => Value.FloatVal(l.toDouble - r)
+        case (OpKind.Sub, Value.FloatVal(l), Value.IntVal(r)) => Value.FloatVal(l - r.toDouble)
+        case (OpKind.Mul, Value.IntVal(l), Value.FloatVal(r)) => Value.FloatVal(l.toDouble * r)
+        case (OpKind.Mul, Value.FloatVal(l), Value.IntVal(r)) => Value.FloatVal(l * r.toDouble)
         // Division supports every Int/Float operand combination.
         case (OpKind.Div, Value.IntVal(l), Value.IntVal(r))     => divide(l.toDouble, r.toDouble)
         case (OpKind.Div, Value.IntVal(l), Value.FloatVal(r))   => divide(l.toDouble, r)
